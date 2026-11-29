@@ -20,7 +20,7 @@ function Auth({ close, done }) {
         }),
       );
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof TypeError ? "Conéctate para iniciar sesión o registrar tu cuenta." : err.message);
     } finally {
       setBusy(false);
     }

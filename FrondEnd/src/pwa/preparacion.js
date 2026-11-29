@@ -66,7 +66,9 @@ export async function prepareAccount(owner, role, current) {
     const published = new Set();
     for (const shop of shops) {
       if (!current()) return;
-      const detail = await readPublic("/shops/" + shop.id, options);
+      const [detail] = await Promise.all([
+        readPublic("/shops/" + shop.id, options), readPublic(`/shops/${shop.id}/reviews?page=1`, options),
+      ]);
       for (const {url} of detail.photos) {
         if (!current()) return;
         if (!isShopPhoto(url)) continue;
@@ -96,10 +98,10 @@ export async function prepareAccount(owner, role, current) {
       const shops = await save("profile");
       for (const shop of shops) {
         if (!current()) return;
-        await Promise.all([save("team:" + shop.id), save("photos:" + shop.id)]);
+        await Promise.all([save("team:" + shop.id), save("photos:" + shop.id), save(`/manage/shops/${shop.id}/reviews?page=1`)]);
       }
     }
-    await Promise.all([save("status"), save("catalog"), shopsOwned()]);
+    await Promise.all([save("status"), save("catalog"), role === "Client" && save("/me/reviews?page=1"), shopsOwned()]);
   }
   await Promise.all([publicData(), privateData()]);
 }

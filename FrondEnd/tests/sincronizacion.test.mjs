@@ -50,6 +50,41 @@ for (const idempotent of [true,false]) {
     } else assert.equal(localRequests(6,"Admin")[0].state,"revisar");
   });
 }
+for (const role of ["Client", "Barber"]) {
+  test("Una reseña de " + role + " se reconoce después de perder su respuesta", async t => {
+    setup(t, role, false);
+    const user = {id: 6, role};
+    localStorage.setItem("entrecortes:cliente", JSON.stringify(user));
+    const review = {id: 71, rating: 4, comment: "Buena atención"};
+    const path = role === "Client" ? "/api/shops/2/reviews" : "/api/manage/shops/2/customers/9/reviews";
+    let posts = 0;
+    t.mock.method(globalThis, "fetch", async url => {
+      if (url === "/api/auth/me") return Response.json(user);
+      if (url === "/api/auth/token") return Response.json({token: "prueba"});
+      if (url === "/api/reviews") { posts++; throw new TypeError("Se perdió la respuesta"); }
+      if (url === "/api/bookings") return Response.json([{
+        id: 10, shopId: 2, customerId: 9, clientReviewId: 71, shopReviewId: 71,
+      }]);
+      assert.equal(url, path + "?page=1");
+      return Response.json({items: [review], count: 1, pageSize: 20});
+    });
+    navigator.onLine = false;
+    const change = () => addAccountChange(6, "review", 10, null,
+      {bookingId: 10, rating: 4, comment: review.comment}, "Reseña", role);
+    await change();
+    await assert.rejects(change(), /ya guardaste/);
+    await syncRequests(6, role);
+    assert.equal(posts, 0);
+    navigator.onLine = true;
+    await syncRequests(6, role);
+    assert.equal(localRequests(6, role)[0].state, "revisar");
+    await syncRequests(6, role);
+    assert.equal(posts, 1);
+    assert.equal(localRequests(6, role).length, 0);
+    assert.equal(receipts(6, role)[0].kind, "review");
+  });
+}
+
 test("Cambiar un horario ocupado conserva los productos en una sola solicitud", async t => {
   const api = setup(t,"Client",true);
   api.setConflict(true);

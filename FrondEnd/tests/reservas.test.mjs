@@ -31,11 +31,15 @@ test("La cola comprueba la identidad y evita enviar dos veces una solicitud", as
       finally { locks.delete(name); }
     },
   } });
-  let logged = 2, posts = 0;
+  let logged = 2, posts = 0, loseRead = true;
   replace("fetch", async (url, options) => {
     if (url === "/api/auth/token") return Response.json({ token: "prueba" });
     if (url === "/api/auth/me") return Response.json({ id: logged, role: "Client" });
     assert.equal(url, "/api/bookings");
+    if (!options.method) {
+      if (loseRead) throw new TypeError("Sin red después de recibir el número de cita");
+      return Response.json([{id:100, status:"Pending"}]);
+    }
     assert.equal(options.method, "POST");
     assert.equal(options.headers["X-CSRF-TOKEN"], "prueba");
     posts++;
@@ -52,7 +56,13 @@ test("La cola comprueba la identidad y evita enviar dos veces una solicitud", as
   assert.equal(localRequests(1)[0].state, "pendiente");
   assert.deepEqual(localRequests(2), []);
   logged = 1;
+  localStorage.setItem("entrecortes:cliente", JSON.stringify({id:1, role:"Client"}));
   await Promise.all([syncRequests(1), syncRequests(1)]);
   assert.equal(posts, 1);
+  assert.equal(localRequests(1)[0].state, "recibida");
+  loseRead = false;
+  await syncRequests(1);
+  assert.equal(posts, 1);
+  assert.deepEqual(JSON.parse(localStorage.getItem("entrecortes:Client:1:status")), [{id:100, status:"Pending"}]);
   assert.deepEqual(localRequests(1), []);
 });

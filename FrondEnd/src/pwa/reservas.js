@@ -66,9 +66,11 @@ export async function addAccountChange(owner, kind, target, base, body, descript
     }
     const opId = crypto.randomUUID();
     const key = kind === "status" ? scope(owner, role) + opId : resource;
-    const created = Math.max(Date.now(), (previous?.created || 0) + 1);
+    const dependency = kind === "review" ? localRequests(owner, role)
+      .filter(row => row.kind === "status" && row.target === target && row.body.status === "Completed").at(-1) : previous;
+    const created = Math.max(Date.now(), (dependency?.created || 0) + 1);
     store({key, owner, role, opId, kind, target, base, body, description, created,
-      previous: previous?.key, state: "pendiente"});
+      previous: dependency?.key, state: "pendiente"});
   });
 }
 
@@ -159,6 +161,41 @@ function sameProducts(first,second) {
   return JSON.stringify(items(first)) === JSON.stringify(items(second));
 }
 
+// El servidor admite una sola reseña por cita y por dirección.
+async function reconcileReview(row) {
+  const bookings = await fetchAccountList(row.owner, "status", row.role);
+  const booking = bookings.find(item => item.id === row.target);
+  const client = row.role === "Client";
+  const reviewId = client ? booking?.clientReviewId : booking?.shopReviewId;
+  if (!reviewId) return false;
+  const path = client ? `/api/shops/${booking.shopId}/reviews` :
+    `/api/manage/shops/${booking.shopId}/customers/${booking.customerId}/reviews`;
+  for (let page = 1; ; page++) {
+    const response = await serverRead(path + "?page=" + page);
+    if (!response.ok) throw Error("No se pudo comprobar la reseña publicada.");
+    const result = await response.json();
+    const review = result.items.find(item => item.id === reviewId);
+    if (review?.rating === row.body.rating && review.comment === row.body.comment) {
+      confirmed(row, reviewId);
+      publish();
+      window.dispatchEvent(new Event(agendaEvent));
+      return true;
+    }
+    if (review || !result.items.length || page * result.pageSize >= result.count) break;
+  }
+  store({...row, state: "rechazada", message: "Esta cita ya tiene otra reseña publicada. Tu comentario se conserva aquí."});
+  return true;
+}
+
+async function refreshReceivedBooking(row) {
+  const bookings = await fetchAccountList(row.owner, "status", "Client", true);
+  if (!bookings.some(booking => booking.id === row.receiptId)) return false;
+  confirmed(row, row.receiptId);
+  publish();
+  window.dispatchEvent(new Event(agendaEvent));
+  return true;
+}
+
 async function send(row) {
   // Un token de la misma identidad impide enviar con otra cuenta si cambia la cookie.
   const tokenResponse = await serverRead("/api/auth/token");
@@ -175,7 +212,9 @@ async function send(row) {
   const edit = ["status", "profile", "catalog"].includes(row.kind);
   const replayable = Boolean(supportsIdempotency && row.opId);
   const uncertain = ["enviando", "revisar"].includes(row.state);
-  if (uncertain && !edit && !management && !(row.replayable && replayable)) {
+  const review = row.kind === "review";
+  if (review && uncertain && await reconcileReview(row)) return true;
+  if (uncertain && !review && !edit && !management && !(row.replayable && replayable)) {
     if (row.booking && !row.kind) {
       const records = await fetchAccountList(row.owner,"status","Client");
       const matching = records.filter(b => b.status !== "Cancelled" && b.shopId === row.booking.shopId &&
@@ -192,6 +231,7 @@ async function send(row) {
     return true;
   }
   let path = row.kind === "createCut" ? "/api/admin/haircuts" : "/api/bookings";
+  if (review) path = "/api/reviews";
   if (preference) path = "/api/preferencias/guardar";
   const headers = { "Content-Type": "application/json", "X-CSRF-TOKEN": token };
   if (replayable) headers["Idempotency-Key"] = row.opId;
@@ -270,6 +310,16 @@ async function send(row) {
         const receipt = await response.json();
         serverId = receipt.id;
         if (!Number.isInteger(receipt.id)) throw Error("Falta el identificador del registro.");
+        if (!row.kind) {
+          row = {...row, state: "recibida", receiptId: receipt.id};
+          store(row);
+          return await refreshReceivedBooking(row);
+        }
+        if (row.kind === "createCut") updateSnapshot({...row, target: receipt.id});
+        if (review) {
+          const field = row.role === "Client" ? "clientReviewId" : "shopReviewId";
+          updateSnapshot({...row, kind: "status", body: {[field]: receipt.id}});
+        }
       }
       confirmed(row, serverId);
       if (management) await releasePhoto(row).catch(() => {});
@@ -278,6 +328,7 @@ async function send(row) {
       return true;
     }
   } catch {
+    if (row.state === "recibida") return false;
     // El servidor pudo guardar la cita aunque no haya llegado el recibo.
     store({ ...row, state: "revisar" });
     window.dispatchEvent(new Event(agendaEvent));
@@ -302,6 +353,10 @@ export async function syncRequests(owner, role = "Client") {
   await navigator.locks.request(lockName(owner, role), { ifAvailable: true }, async lock => {
     if (!lock) return;
     for (const row of localRequests(owner, role)) {
+      if (row.state === "recibida") {
+        await refreshReceivedBooking(row);
+        continue;
+      }
       const previous = row.previous && JSON.parse(localStorage.getItem(row.previous));
       if (row.state === "pendiente" && previous) {
         if (previous.state === "rechazada") {

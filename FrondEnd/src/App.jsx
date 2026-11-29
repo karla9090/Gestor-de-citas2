@@ -123,6 +123,11 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [message]);
 
+  function openAuth() {
+    if (serverOnline()) setAuth(true);
+    else setMessage("Conéctate para iniciar sesión.");
+  }
+
   function openShop(id) {
     setShopId(id);
     setPage("explore");
@@ -231,7 +236,7 @@ function App() {
           <button
             className="primary small"
             disabled={!ready}
-            onClick={() => navigator.onLine ? setAuth(true) : setMessage("Conéctate para iniciar sesión.")}
+            onClick={openAuth}
           >
             Entrar / Registrarme
           </button>
@@ -254,7 +259,7 @@ function App() {
               key={shopId}
               id={shopId}
               user={user}
-              login={() => setAuth(true)}
+              login={openAuth}
               back={() => setShopId(null)}
               notify={setMessage}
               booked={() => setPage("bookings")}

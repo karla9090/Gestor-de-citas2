@@ -86,7 +86,7 @@ function Bookings({ user, notify, shopId = null, reviewsOnly = false }) {
           Ver todas
         </button>
       </div>
-      {user.role === "Client" && <ReviewList endpoint="/me/reviews" title="Calificaciones que recibiste" />}
+      {user.role === "Client" && <ReviewList owner={user.id} role={user.role} endpoint="/me/reviews" title="Calificaciones que recibiste" />}
       <LocalBookings owner={user.id} role={user.role} />
       {user.role === "Barber" && !reviewsOnly && (
         <MonthCalendar items={items || []} choose={setDay} />
@@ -124,7 +124,9 @@ function Bookings({ user, notify, shopId = null, reviewsOnly = false }) {
                 {b.status === "Completed" && <>
                   {(user.role === "Client" ? b.clientReviewId : b.shopReviewId)
                     ? <span className="chip">Reseña publicada</span>
-                    : <button className="outline small" onClick={() => setReviewBooking(b)}>
+                    : queue.some(row => row.kind === "review" && row.target === b.id)
+                      ? <span className="chip">Reseña guardada en este dispositivo</span>
+                      : <button className="outline small" onClick={() => setReviewBooking(b)}>
                       {user.role === "Client" ? "Calificar barbería" : "Calificar cliente"}
                     </button>}
                   {user.role === "Barber" && <button className="text-button" onClick={() => setReviewCustomer(b)}>Ver calificaciones del cliente</button>}
@@ -170,15 +172,15 @@ function Bookings({ user, notify, shopId = null, reviewsOnly = false }) {
       )}
       {reviewCustomer && <div className="panel">
         <button className="text-button" onClick={() => setReviewCustomer(null)}>Cerrar calificaciones del cliente</button>
-        <ReviewList key={`${reviewCustomer.shopId}-${reviewCustomer.customerId}`}
+        <ReviewList owner={user.id} role={user.role} key={`${reviewCustomer.shopId}-${reviewCustomer.customerId}`}
           endpoint={`/manage/shops/${reviewCustomer.shopId}/customers/${reviewCustomer.customerId}/reviews`}
           title={`Calificaciones de ${reviewCustomer.customer} en esta sucursal`} />
       </div>}
-      {reviewBooking && <ReviewForm bookingId={reviewBooking.id}
+      {reviewBooking && <ReviewForm user={user} bookingId={reviewBooking.id}
         target={user.role === "Client" ? reviewBooking.shop : reviewBooking.customer}
-        close={() => setReviewBooking(null)} saved={async () => {
+        close={() => setReviewBooking(null)} saved={async (queued) => {
           setReviewBooking(null);
-          notify("Reseña publicada. Gracias por compartir tu experiencia.");
+          notify(queued ? "Reseña guardada para sincronizar." : "Reseña publicada.");
           await load();
         }} />}
     </section>

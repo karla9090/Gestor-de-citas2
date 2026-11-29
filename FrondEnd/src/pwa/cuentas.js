@@ -14,6 +14,7 @@ export function saveAccountSnapshot(owner, kind, role, value) {
 
 function pathFor(kind) {
   if (Object.hasOwn(accountPaths,kind)) return accountPaths[kind];
+  if (/^\/(?:me|manage\/shops\/[1-9]\d*(?:\/customers\/[1-9]\d*)?)\/reviews\?page=[1-9]\d*$/.test(kind)) return kind;
   const match = /^(team|photos):([1-9]\d*)$/.exec(kind);
   if (!match) throw Error("Sección desconocida.");
   return match[1] === "team" ? "/manage/shops/" + match[2] + "/team" : "/shops/" + match[2];
@@ -90,8 +91,9 @@ export function compareChange(row, records) {
 
 export function updateSnapshot(row) {
   if (!sameAccount(offlineAccount(), row.owner, row.role)) return;
-  const key = snapshotKey(row.owner, row.kind, row.role);
+  const key = snapshotKey(row.owner, row.kind === "createCut" ? "catalog" : row.kind, row.role);
   const rows = JSON.parse(localStorage.getItem(key) || "null");
+  if (row.kind === "createCut" && rows && !rows.some(item => item.id === row.target)) rows.push({id: row.target});
   if (rows) localStorage.setItem(key, JSON.stringify(rows.map(item =>
     item.id === row.target ? { ...item, ...row.body } : item)));
 }

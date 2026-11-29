@@ -1,18 +1,34 @@
 import { useEffect, useState } from "react";
-import { api, dateLabel } from "../api";
+import { dateLabel } from "../api";
+import { readPublic } from "../pwa/catalogo";
+import { accountList } from "../pwa/cuentas";
+import { agendaEvent } from "../pwa/reservas";
+import { serverOnline, watchConnection } from "../pwa/red";
 
-export default function ReviewList({ endpoint, title = "Reseñas y calificaciones" }) {
+export default function ReviewList({ endpoint, owner, role, title = "Reseñas y calificaciones" }) {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let cancelled = false;
-    api(`${endpoint}?page=${page}`)
-      .then((value) => { if (!cancelled) { setResult(value); setError(""); } })
-      .catch((failure) => { if (!cancelled) setError(failure.message); });
-    return () => { cancelled = true; };
-  }, [endpoint, page, attempt]);
+    let version = 0;
+    const path = `${endpoint}?page=${page}`;
+    async function load() {
+      const current = ++version;
+      try {
+        const value = endpoint.startsWith("/shops/")
+          ? await readPublic(path)
+          : await accountList(owner, path, role);
+        if (current === version) { setResult(value); setError(""); }
+      } catch (failure) {
+        if (current === version) setError(failure.message);
+      }
+    }
+    load();
+    const stop = watchConnection(() => { if (serverOnline()) load(); });
+    window.addEventListener(agendaEvent, load);
+    return () => { version++; stop(); window.removeEventListener(agendaEvent, load); };
+  }, [endpoint, owner, role, page, attempt]);
 
   function changePage(value) { setResult(null); setError(""); setPage(value); }
   return <section className="panel review-list" aria-label={title}>

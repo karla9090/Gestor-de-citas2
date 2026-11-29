@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
+import { addAccountChange } from "../pwa/reservas";
 
-export default function ReviewForm({ bookingId, target, saved, close }) {
+export default function ReviewForm({ user, bookingId, target, saved, close }) {
   const id = useId();
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
@@ -32,8 +33,14 @@ export default function ReviewForm({ bookingId, target, saved, close }) {
     setBusy(true);
     setError("");
     try {
-      await api("/reviews", { method: "POST", body: { bookingId, rating, comment } });
-      await saved();
+      const body = { bookingId, rating, comment: comment.trim() };
+      if (navigator.locks) {
+        await addAccountChange(user.id, "review", bookingId, null, body, `Reseña de la cita #${bookingId}`, user.role);
+        await saved(true);
+      } else {
+        await api("/reviews", { method: "POST", body });
+        await saved(false);
+      }
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
@@ -59,7 +66,7 @@ export default function ReviewForm({ bookingId, target, saved, close }) {
         <small>{comment.length}/2000 caracteres. La reseña se publica una sola vez por cita.</small>
         {error && <p role="alert" className="review-error">{error}</p>}
         <div className="actions">
-          <button className="primary" disabled={busy || !rating}>{busy ? "Publicando…" : "Publicar reseña"}</button>
+          <button className="primary" disabled={busy || !rating}>{busy ? "Guardando…" : "Guardar reseña"}</button>
           <button type="button" className="outline" onClick={close} disabled={busy}>Cancelar</button>
         </div>
       </form>

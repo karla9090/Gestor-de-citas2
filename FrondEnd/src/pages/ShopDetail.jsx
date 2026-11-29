@@ -143,9 +143,8 @@ function ShopDetail({ id, user, login, back, notify, booked }) {
           La barbería todavía no ha publicado fotos de sus instalaciones.
         </p>
       )}
-      {online ? (
-        <>
-          <LocationMap latitude={lat} longitude={lon} title={"Mapa de " + shop.name} />
+      <LocationMap latitude={lat} longitude={lon} title={"Mapa de " + shop.name} />
+      {online && (
           <a
             href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`}
             target="_blank"
@@ -153,8 +152,7 @@ function ShopDetail({ id, user, login, back, notify, booked }) {
           >
             Abrir mapa y ubicación ↗
           </a>
-        </>
-      ) : <p className="muted">El mapa interactivo estará disponible al recuperar la conexión.</p>}
+      )}
     </section>
   );
   const productFields = (
@@ -334,7 +332,7 @@ function ShopDetail({ id, user, login, back, notify, booked }) {
         )}
 
       </div>
-      <ReviewList key={id} endpoint={`/shops/${id}/reviews`} />
+      {id > 0 && <ReviewList key={id} endpoint={`/shops/${id}/reviews`} />}
       {user?.role === "Client" && <p className="muted">Para calificar esta barbería, abre Mis citas y selecciona una cita completada.</p>}
     </>
   );

@@ -9,22 +9,19 @@ export default function ConnectionNotice({ owner, role, sessionReady }) {
   const online = useSyncExternalStore(watchConnection, serverOnline);
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState(null);
-  const [hidden, setHidden] = useState(null);
   const key = (role || "visitante") + ":" + (owner || 0);
   useEffect(() => {
     if (!import.meta.env.PROD || !sessionReady || !online) return;
     let current = true;
-    let timer;
     Promise.all([offlineShell(), prepareAccount(owner, role, () => current)]).then(() => {
       if (!current) return;
       saveAccountSnapshot(owner || 0, "offline-ready", role || "visitante", build);
-      const done = {key, state:"ready", text:"Lista para usar sin conexión"};
+      const done = {key, state:"ready"};
       setNotice(done);
-      timer = setTimeout(() => setHidden(done), 6000);
     }).catch(error => {
       if (current) setNotice({key, state:"error", text:error.message});
     });
-    return () => { current = false; clearTimeout(timer); };
+    return () => { current = false; };
   }, [owner, role, key, online, sessionReady, attempt]);
 
   useEffect(() => {
@@ -48,7 +45,7 @@ export default function ConnectionNotice({ owner, role, sessionReady }) {
     if (notice?.key !== key) {
       state = "preparing";
       text = "Preparando la PWA para usarla sin conexión…";
-    } else if (notice !== hidden) {
+    } else if (notice.state === "error") {
       ({state, text} = notice);
     }
   }

@@ -139,7 +139,7 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
             ["profile", "Perfil y fotos"],
             ["team", "Barberos y horarios"],
             ["products", "Productos"],
-            ...(selected ? [["reviews", "Reseñas y Calificaciones"]] : []),
+            ...(Number(selected) > 0 ? [["reviews", "Reseñas y Calificaciones"]] : []),
           ].map(([key, label]) => (
             <button
               className={tab === key ? "active" : ""}
@@ -151,8 +151,8 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
           ))}
         </div>
       </div>
-      {tab === "reviews" && selected && <>
-        <ReviewList endpoint={`/manage/shops/${selected}/reviews`} title="Reseñas recibidas" />
+      {tab === "reviews" && Number(selected) > 0 && <>
+        <ReviewList owner={owner} role="Barber" endpoint={`/manage/shops/${selected}/reviews`} title="Reseñas recibidas" />
         <Bookings key={selected} user={{ id: owner, role: "Barber" }} shopId={Number(selected)} notify={notify} reviewsOnly />
       </>}
       {tab === "profile" && (

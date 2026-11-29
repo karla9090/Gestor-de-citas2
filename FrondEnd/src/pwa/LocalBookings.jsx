@@ -58,23 +58,25 @@ export default function LocalBookings({ owner, role = "Client", kind }) {
     </details>
   ) : null;
   const issues = rows.filter(r => ["rechazada","revisar"].includes(r.state)).length;
-  const summary = issues ? (issues === 1 ? "1 cambio requiere atención" : issues+" cambios requieren atención")
+  const updating = rows.every(row => row.state === "recibida");
+  const summary = updating ? "Actualizando citas registradas" : issues ? (issues === 1 ? "1 cambio requiere atención" : issues+" cambios requieren atención")
     : rows.length === 1 ? "1 cambio pendiente de envío" : rows.length+" cambios pendientes de envío";
   return <details className="pwa-queue" open={issues ? true : undefined}>
     <summary>{summary}</summary>
     {rows.map(row => <article className="panel" key={row.key}>
       <strong>{{ pendiente: "Pendiente de envío", enviando: "Enviando…",
-        rechazada: "Solicitud rechazada", revisar: row.kind ? "Verifica el cambio" : "Comprueba tu agenda" }[row.state]}</strong>
+        recibida: "Cita registrada · Actualizando agenda", rechazada: "Solicitud rechazada", revisar: row.kind ? "Verifica el cambio" : "Comprueba tu agenda" }[row.state]}</strong>
       <p>{row.description}{!row.kind && row.body.start && " · " + dateLabel(row.body.start, row.zone)}</p>
       {["catalog", "createCut"].includes(row.kind) && <details><summary>Datos guardados</summary>
         <p>{row.body.name} · {row.body.active ? "Disponible" : "Inactivo"}</p><p>{row.body.description}</p>
       </details>}
+      {row.kind === "review" && <p>{row.body.rating} de 5 estrellas · {row.body.comment || "Sin comentario"}</p>}
       {row.kind === "profile" && <p>{Object.keys(row.body).filter(k => row.body[k] !== row.base[k]).map(k => row.body[k]).join(" · ")}</p>}
       {row.state === "pendiente" && <p>Se enviará con tu cuenta cuando abras EntreCortes con conexión.</p>}
       {row.state === "rechazada" && <p>{row.message}{row.body.offeringId && /horario|ocupad/i.test(row.message) && " Puedes elegir otro horario."}</p>}
       {row.state === "rechazada" && row.body.offeringId && /horario|ocupad/i.test(row.message) && <OtherSlot row={row} />}
       {row.state === "revisar" && <p>El envío quedó sin recibo. {row.kind ? "Comprueba el registro antes de repetirlo." : "Consulta tus citas antes de volver a reservar."}</p>}
-      {row.state !== "enviando" && <button className="outline small"
+      {!["enviando", "recibida"].includes(row.state) && <button className="outline small"
         onClick={() => dismissRequest(row)}>{row.state === "pendiente" ? "Retirar solicitud local" : "Quitar aviso"}</button>}
     </article>)}
   </details>;

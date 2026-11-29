@@ -5,7 +5,7 @@ const cacheName = "entrecortes-publico-v1";
 
 // Estos GET se hacen como visitante, incluso si el administrador tiene una sesión abierta.
 export async function readPublic(path, {requireStorage = false} = {}) {
-  if (!/^\/(?:haircuts|shops(?:\/\d+)?|offerings\/\d+\/slots\?date=\d{4}-\d{2}-\d{2})$/.test(path)) {
+  if (!/^\/(?:haircuts|shops(?:\/\d+(?:\/reviews\?page=[1-9]\d*)?)?|offerings\/\d+\/slots\?date=\d{4}-\d{2}-\d{2})$/.test(path)) {
     throw Error("Ruta fuera del catálogo público.");
   }
   const url = "/api" + path;

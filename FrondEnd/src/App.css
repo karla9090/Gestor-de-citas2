@@ -855,7 +855,8 @@ footer small {
     font-size: clamp(12px, 3.3vw, 14px);
     line-height: 1.25;
   }
-  .topbar nav:has(> :nth-child(4)) { grid-template-columns: none; }
+  .topbar nav:has(> :nth-child(4)) { display: flex; flex-wrap: wrap; }
+  .topbar nav:has(> :nth-child(4)) > .nav { flex: 1 1 5.5rem; }
   .topbar .nav[aria-current="page"] { color: #f1d590 !important; border-bottom-color: #d4af37 !important; }
 
   main.pwa-flow { padding: 16px clamp(12px, 4vw, 22px) 36px; }
