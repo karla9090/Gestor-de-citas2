@@ -4,8 +4,8 @@ using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("EntreCortes")]
-[assembly: AssemblyProduct("EntreCortes")]
+[assembly: AssemblyTitle("K’iin BARBER")]
+[assembly: AssemblyProduct("K’iin BARBER")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 internal static class Launcher {
@@ -30,7 +30,7 @@ internal static class Launcher {
         }
         try { Process.Start(new ProcessStartInfo(home) { UseShellExecute = true }); }
         catch (System.ComponentModel.Win32Exception) {
-            MessageBox.Show("Abre " + home + " en Chrome o Edge para usar EntreCortes.", "EntreCortes");
+            MessageBox.Show("Abre " + home + " en Chrome o Edge para usar K’iin BARBER.", "K’iin BARBER");
         }
     }
 }

@@ -1,4 +1,4 @@
-# Instaladores de la prueba local
+# Instaladores de Kiin BARBER
 
 El menú ofrece el APK en Android y el MSI en Windows cuando el servidor dispone de los archivos de `public/descargas/`. En otros sistemas ofrece instalar la PWA desde el navegador. Los paquetes y las claves se conservan fuera de Git.
 
@@ -13,3 +13,6 @@ python FrondEnd/installers/build.py --android-url https://192.168.1.234:8471/ --
 ```
 
 Los parámetros `--platform` y `--tools` eligen las versiones instaladas del SDK. Después, compila el frontend y sirve `dist` en el servidor de prueba. Sirve los archivos .apk con el tipo application/vnd.android.package-archive y los .msi con application/octet-stream. Los paquetes se descargan bajo demanda. El primer acceso de cada instalación requiere conexión al servidor para cargar la PWA e iniciar sesión. Si cambia la dirección privada, vuelve a generar los paquetes. Conserva la clave de prueba para actualizar el APK manteniendo sus datos.
+
+
+Para distribución, indica el dominio HTTPS definitivo en --android-url y --windows-url y omite --ca. Android usará los certificados del sistema. --ca se reserva para la prueba en red privada. Genera y firma nuevamente los paquetes antes de distribuirlos. Se mantienen los identificadores y nombres de descarga para conservar la compatibilidad.

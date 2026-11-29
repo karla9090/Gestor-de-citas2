@@ -42,10 +42,7 @@ export default function ConnectionNotice({ owner, role, sessionReady }) {
     const prepared = accountSnapshot(owner || 0, "offline-ready", role || "visitante") === build;
     text = prepared ? "Sin conexión · Se sincronizará al volver" : "Sin conexión · Disponibles los datos ya guardados";
   } else if (import.meta.env.PROD && sessionReady) {
-    if (notice?.key !== key) {
-      state = "preparing";
-      text = "Preparando la PWA para usarla sin conexión…";
-    } else if (notice.state === "error") {
+    if (notice?.key === key && notice.state === "error") {
       ({state, text} = notice);
     }
   }

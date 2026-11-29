@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         retry = new Button(this);
-        retry.setText("Reintentar conexión con EntreCortes");
+        retry.setText("Reintentar conexión con K’iin BARBER");
         retry.setVisibility(android.view.View.GONE);
         retry.setOnClickListener(v -> web.loadUrl(home.toString()));
         frame.addView(retry);
