@@ -1,5 +1,7 @@
-import { useCallback, useRef, useState } from "react";
-import { api } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { accountList, offlineAccount } from "../pwa/cuentas";
+import { managementView, serverId } from "../pwa/gestion";
+import { agendaEvent, localRequests, watchQueue } from "../pwa/reservas";
 import { branchKey, chooseBranch } from "./branchSelection";
 
 function remember(userId, id) {
@@ -14,14 +16,16 @@ export default function useBranches() {
   const requestId = useRef(0);
   const load = useCallback(async (user, preferredId = null, restore = false) => {
     const currentRequest = ++requestId.current;
-    setState({ userId: user.id, shops: [], activeShopId: null, loading: true, error: "" });
+    setState(previous => previous.userId === user.id ? {...previous,error:""} :
+      {userId:user.id,shops:[],activeShopId:null,loading:true,error:""});
     try {
-      const shops = await api("/manage/shops");
+      const saved = await accountList(user.id, "profile");
+      const shops = managementView(user.id, null, saved, null, [], localRequests(user.id,"Barber")).shops;
       if (currentRequest !== requestId.current) return null;
       if (restore && !preferredId) {
         try { preferredId = localStorage.getItem(branchKey(user.id)); } catch { /* Optional storage. */ }
       }
-      const selection = chooseBranch(shops, preferredId);
+      const selection = chooseBranch(shops, preferredId ? serverId(user.id,Number(preferredId)) : null);
       remember(user.id, selection.activeShopId);
       setState({ userId: user.id, shops, activeShopId: selection.activeShopId, loading: false, error: "" });
       return selection;
@@ -31,6 +35,19 @@ export default function useBranches() {
       throw error;
     }
   }, []);
+
+  const userId = state.userId;
+  const activeShopId = state.activeShopId;
+  useEffect(() => {
+    if (!userId) return;
+    function refresh() {
+      const user = offlineAccount();
+      if (user?.id === userId && user.role === "Barber") load(user,activeShopId,true).catch(() => {});
+    }
+    const stop = watchQueue(refresh);
+    window.addEventListener(agendaEvent,refresh);
+    return () => {stop();window.removeEventListener(agendaEvent,refresh);};
+  },[userId,activeShopId,load]);
 
   const select = (id) => {
     const branch = state.shops.find((shop) => shop.id === Number(id));

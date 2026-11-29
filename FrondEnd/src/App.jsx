@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { syncRequests, queueEvent, localRequests } from "./pwa/reservas";
+import { identityKey, rememberAccount, offlineAccount } from "./pwa/cuentas";
+import InstallMenu from "./components/InstallMenu";
+import ConnectionNotice from "./components/ConnectionNotice";
+import { serverOnline, watchConnection } from "./pwa/red";
+import { leaveDevice, finishLogout, logoutKey } from "./pwa/sesion";
 import "./App.css";
 import Auth from "./pages/Auth";
 import Explore from "./pages/Explore";
@@ -20,29 +26,53 @@ function App() {
   const [shopId, setShopId] = useState(null);
   const [message, setMessage] = useState("");
   const [auth, setAuth] = useState(false);
+  const sessionVersion = useRef(0);
 
   const branches = useBranches();
   const loadBranches = branches.load;
   const activeShop = branches.shops.find((shop) => shop.id === branches.activeShopId);
 
-  const enterSession = useCallback(async (value, restore = false) => {
-    setUser(value);
-    if (value?.role !== "Barber") return;
-    setPage("branches");
-    try {
-      const destination = await loadBranches(value, null, restore);
-      if (destination) setPage(destination.page);
-    } catch (error) { setMessage(error.message); }
-  }, [loadBranches]);
-
   useEffect(() => {
-    let cancelled = false;
-    api("/auth/me")
-      .then((value) => { if (!cancelled) return enterSession(value, true); })
-      .catch((error) => { if (!cancelled) setMessage(error.message); })
-      .finally(() => { if (!cancelled) setReady(true); });
-    return () => { cancelled = true; };
-  }, [enterSession]);
+    let active = true;
+    async function refresh() {
+      const current = ++sessionVersion.current;
+      try {
+        await finishLogout();
+        const account = await api("/auth/me");
+        if (!active || current !== sessionVersion.current) return;
+        const previous = offlineAccount();
+        if (!account && previous && localRequests(previous.id, previous.role).length) {
+          setMessage("Inicia sesión con la misma cuenta para enviar los cambios guardados.");
+        }
+        rememberAccount(account);
+        setUser(account);
+      } catch (error) {
+        if (!active || current !== sessionVersion.current) return;
+        if (error instanceof TypeError) setUser(localStorage.getItem(logoutKey) ? null : offlineAccount());
+        else setMessage(error.message);
+      } finally {
+        if (active && current === sessionVersion.current) setReady(true);
+      }
+    }
+    function accountChanged(event) {
+      if (event.key === identityKey || event.key === logoutKey || event.key === null) {
+        ++sessionVersion.current;
+        setUser(localStorage.getItem(logoutKey) ? null : offlineAccount());
+        setPage("explore");
+        refresh();
+      }
+    }
+    refresh();
+    window.addEventListener("storage", accountChanged);
+    const stopWatching = watchConnection(() => { if (serverOnline()) refresh(); });
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", accountChanged);
+      stopWatching();
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
 
   function chooseShop(id) {
     if (branches.select(id)) setPage("manage");
@@ -53,10 +83,45 @@ function App() {
     else setPage(activeShop ? "manage" : "branches");
   }
   async function savedShop(id) {
-    setPage("branches");
     const destination = await loadBranches(user, id, true);
     if (destination) setPage(destination.page);
   }
+
+  const role = user?.role;
+  const owner = ["Client", "Barber", "Admin"].includes(role) ? user.id : null;
+  useEffect(() => {
+    if (role !== "Barber" || !owner) return;
+    let active = true;
+    loadBranches({id:owner, role}, null, true).then(destination => {
+      if (active && destination) setPage(destination.page);
+    }).catch(error => {if (active) setMessage(error.message);});
+    return () => {active=false;};
+  }, [owner, role, loadBranches]);
+
+  useEffect(() => {
+    if (!owner) return;
+    const sync = () => syncRequests(owner, role).catch(error => {
+      if (!(error instanceof TypeError)) setMessage(error.message);
+    });
+    sync();
+    const onVisible = () => { if (document.visibilityState === "visible") sync(); };
+    document.addEventListener("visibilitychange",onVisible);
+    const stopWatching = watchConnection(() => { if (serverOnline()) sync(); });
+    window.addEventListener(queueEvent, sync);
+    const timer = window.setInterval(sync, 20000);
+    return () => {
+      document.removeEventListener("visibilitychange",onVisible);
+      stopWatching();
+      window.removeEventListener(queueEvent, sync);
+      window.clearInterval(timer);
+    };
+  }, [owner, role]);
+
+  useEffect(() => {
+    if (message !== "Sesión iniciada." || !window.matchMedia("(max-width: 650px)").matches) return;
+    const timer = window.setTimeout(() => setMessage(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [message]);
 
   function openShop(id) {
     setShopId(id);
@@ -65,6 +130,7 @@ function App() {
 
   return (
     <>
+      <ConnectionNotice key={role + ":" + owner} owner={owner} role={role} sessionReady={ready} />
       <header className="topbar">
         <button
           className="brand"
@@ -82,6 +148,7 @@ function App() {
         <nav aria-label="Navegación principal">
           <button
             className={page === "explore" ? "nav active" : "nav"}
+              aria-current={page === "explore" ? "page" : undefined}
             onClick={() => {
               setPage("explore");
               setShopId(null);
@@ -93,6 +160,7 @@ function App() {
           {/* Botón de navegación para acceder a la previsualización por Realidad Aumentada (RF-09, RF-12) */}
           <button
             className={page === "simulacion" ? "nav active" : "nav"}
+              aria-current={page === "simulacion" ? "page" : undefined}
             onClick={() => {
               setPage("simulacion");
               setShopId(null);
@@ -101,10 +169,11 @@ function App() {
             Simulador RA
           </button>
 
-          <button className={page === "offlineMaps" ? "nav active" : "nav"} onClick={() => setPage("offlineMaps")}>Mapa offline</button>
+          <button className={page === "offlineMaps" ? "nav active" : "nav"} aria-current={page === "offlineMaps" ? "page" : undefined} onClick={() => setPage("offlineMaps")}>Mapa offline</button>
           {user && (
             <button
               className={page === "bookings" ? "nav active" : "nav"}
+              aria-current={page === "bookings" ? "page" : undefined}
               onClick={() => user.role === "Barber" && !activeShop ? manageShop() : setPage("bookings")}
             >
               Mis citas
@@ -113,20 +182,21 @@ function App() {
           {user?.role === "Barber" && (
             <button
               className={["manage", "branches", "createBranch"].includes(page) ? "nav active" : "nav"}
+              aria-current={["manage", "branches", "createBranch"].includes(page) ? "page" : undefined}
               onClick={manageShop}
             >
               Mis sucursales
             </button>
           )}
           {user?.role === "Admin" && (
-            <button className="nav" onClick={() => setPage("admin")}>
+            <button className="nav" aria-current={page === "admin" ? "page" : undefined} onClick={() => setPage("admin")}>
               Catálogo
             </button>
           )}
         </nav>
         {user?.role === "Barber" && branches.shops.length > 0 && (
           <label className="branch-nav">Sucursal activa
-            <select aria-label="Sucursal activa" value={branches.activeShopId || ""}
+            <select aria-label="Sucursal activa" value={branches.activeShopId ?? ""}
               onChange={(event) => event.target.value ? chooseShop(event.target.value) : setPage("branches")}>
               <option value="">Seleccionar sucursal</option>
               {branches.shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
@@ -140,14 +210,17 @@ function App() {
               className="outline small"
               onClick={async () => {
                 try {
-                  await api("/auth/logout", { method: "POST" });
+                  ++sessionVersion.current;
+                  leaveDevice(user);
                   branches.clear();
                   setUser(null);
                   setMessage("");
                   setPage("explore");
                   setShopId(null);
+                  setMessage("");
+                  if (navigator.onLine) await finishLogout();
                 } catch (e) {
-                  setMessage(e.message);
+                  if (!(e instanceof TypeError)) setMessage(e.message);
                 }
               }}
             >
@@ -158,11 +231,12 @@ function App() {
           <button
             className="primary small"
             disabled={!ready}
-            onClick={() => setAuth(true)}
+            onClick={() => navigator.onLine ? setAuth(true) : setMessage("Conéctate para iniciar sesión.")}
           >
             Entrar / Registrarme
           </button>
         )}
+        <InstallMenu />
       </header>
       {message && (
         <div role="alert" className="notice">
@@ -172,7 +246,7 @@ function App() {
           </button>
         </div>
       )}
-      <main>
+      <main className={page === "simulacion" ? undefined : "pwa-flow"}>
         {page === "offlineMaps" && <OfflineMaps />}
         {page === "explore" &&
           (shopId ? (
@@ -190,23 +264,24 @@ function App() {
           ))}
 
         {/* Renderizado condicional de la vista de Realidad Aumentada */}
-        {page === "simulacion" && <SimulacionView user={user} />}
+        {page === "simulacion" && <SimulacionView key={role + ":" + owner} user={user} />}
 
         {page === "bookings" && user && (
-          <Bookings key={branches.activeShopId || "all"} user={user} shopId={user.role === "Barber" ? branches.activeShopId : null} notify={setMessage} />
+          <Bookings key={role + ":" + owner + ":" + branches.activeShopId} user={user}
+            shopId={role === "Barber" ? branches.activeShopId : null} notify={setMessage} />
         )}
-        {page === "branches" && user?.role === "Barber" && (
+        {page === "branches" && role === "Barber" && (
           <Branches branches={branches} choose={chooseShop} add={() => setPage("createBranch")}
-            retry={() => enterSession(user, true)} />
+            retry={() => loadBranches(user, null, true).catch(error => setMessage(error.message))} />
         )}
-        {(page === "createBranch" || (page === "manage" && activeShop && !branches.loading)) && user?.role === "Barber" && (
-          <Manage key={page === "createBranch" ? "new" : activeShop?.id}
-            selectedShop={page === "manage" ? activeShop : null}
+        {(page === "createBranch" || (page === "manage" && activeShop && !branches.loading)) && role === "Barber" && (
+          <Manage key={page === "createBranch" ? "new" : String(branches.activeShopId)}
+            owner={owner} selectedShop={page === "manage" ? activeShop : null}
             open={openShop} notify={setMessage} onSaved={savedShop}
             onAddBranch={() => setPage("createBranch")} onChooseBranches={() => setPage("branches")} />
         )}
         {page === "admin" && user?.role === "Admin" && (
-          <Catalog notify={setMessage} />
+          <Catalog key={user.id} owner={user.id} notify={setMessage} />
         )}
       </main>
       <footer>
@@ -217,7 +292,9 @@ function App() {
         <Auth
           close={() => setAuth(false)}
           done={(u) => {
-            enterSession(u);
+            ++sessionVersion.current;
+            rememberAccount(u);
+            setUser(u);
             setAuth(false);
             setMessage("Sesión iniciada.");
 
