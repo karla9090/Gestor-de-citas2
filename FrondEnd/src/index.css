@@ -14,23 +14,55 @@
 }
 
 :root {
-  font-family: "DM Sans", sans-serif;
-  color: #f5f5f5;
-  background: #121212;
+  --bg-canvas: #faf8f5;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f2efe9;
+  --border-hairline: #e6e1d8;
+  --border-strong: #d4cec2;
+  --text-primary: #18181b;
+  --text-secondary: #68645c;
+  --accent-forest: #1f3a2e;
+  --accent-forest-hover: #152920;
+  --accent-gold: #b89342;
+  --danger-text: #8d3633;
+  --danger-bg: #f8e9e5;
+
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
   font-synthesis: none;
   font-weight: 400;
   font-size: 15px;
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
 
-* {
+:root[data-theme="dark"] {
+  --bg-canvas: #121210;
+  --bg-surface: #1b1a17;
+  --bg-subtle: #25241f;
+  --border-hairline: #323029;
+  --border-strong: #46433a;
+  --text-primary: #f3efe6;
+  --text-secondary: #a6a095;
+  --accent-forest: #2e5443;
+  --accent-forest-hover: #3a6853;
+  --accent-gold: #d4af37;
+  --danger-text: #f2a19e;
+  --danger-bg: #3b1d1b;
+}
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  background-color: #121212;
-  color: #f5f5f5;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 button,
@@ -39,200 +71,190 @@ select,
 textarea {
   font: inherit;
 }
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-}
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
+
 button,
 a,
 input,
 select {
   touch-action: manipulation;
 }
+
 button {
   cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
+
+button:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+
+button:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+}
+
+button.primary:not(:disabled):hover {
+  box-shadow: 0 8px 20px -6px rgba(31, 58, 46, 0.45);
+}
+
+:root[data-theme="dark"] button.primary:not(:disabled):hover {
+  box-shadow: 0 8px 22px -6px rgba(212, 175, 55, 0.28);
+}
+
+button.outline:not(:disabled):hover {
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.16);
+}
+
 button:disabled {
   cursor: wait;
   opacity: 0.55;
 }
+
 button:focus-visible,
-a:focus-visible {
-  outline: 3px solid #bc883a;
-  outline-offset: 4px;
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
 }
-input,
-select {
+
+/* Subrayado dorado animado en la barra de navegación */
+.topbar .nav::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 2px;
+  background-color: var(--accent-gold);
+  transition: width 0.24s ease, left 0.24s ease;
+}
+
+.topbar .nav:hover::after,
+.topbar .nav.active::after {
   width: 100%;
-  padding: 11px 12px;
-  border: 1px solid #d9d7cc;
-  border-radius: 5px;
-  background: #fff;
-  color: #242522;
+  left: 0;
+}
+
+.theme-toggle {
+  padding-inline: 10px;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.theme-toggle:hover {
+  transform: translateY(-2px) rotate(12deg);
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
   min-width: 0;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
+
 input:focus,
-select:focus {
-  outline: 2px solid #b48848;
-  outline-offset: 1px;
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent-forest);
+  box-shadow: 0 0 0 3px rgba(31, 58, 46, 0.12);
 }
+
+:root[data-theme="dark"] input:focus,
+:root[data-theme="dark"] select:focus,
+:root[data-theme="dark"] textarea:focus {
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+}
+
 input[type="checkbox"] {
   width: auto;
-  accent-color: #284537;
+  accent-color: var(--accent-forest);
 }
+
 a {
-  color: #355440;
+  color: var(--accent-forest);
+  text-decoration: none;
 }
+
+:root[data-theme="dark"] a {
+  color: var(--accent-gold);
+}
+
 h1,
 h2,
 h3,
 p {
   margin-top: 0;
 }
+
 h1,
 h2 {
   font-family: "Playfair Display", Georgia, serif;
   font-weight: 500;
-  line-height: 1.18;
-  letter-spacing: -0.035em;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
 }
+
 h1 {
-  font-size: clamp(2.5rem, 5vw, 4.8rem);
+  font-size: clamp(2.6rem, 5vw, 4.6rem);
   margin-bottom: 24px;
 }
+
 h2 {
   font-size: 2rem;
   margin-bottom: 20px;
 }
+
 h3 {
   font-size: 1.1rem;
-  margin-bottom: 5px;
+  font-weight: 600;
+  margin-bottom: 6px;
 }
+
 small {
   font-size: 0.8rem;
 }
-button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
+
 img {
   max-width: 100%;
   display: block;
 }
+
 form {
   display: grid;
-  gap: 15px;
+  gap: 16px;
 }
+
 section {
   scroll-margin-top: 100px;
 }
+
 ::selection {
-  background: #e4cba4;
-}
-/* --- Paleta Premium & Texturas de Lujo (K'iin BARBER) --- */
-
-body {
-  background-color: #F6F3EE !important;
-  color: #1A1614 !important;
-  font-family: inherit;
+  background: rgba(184, 147, 66, 0.22);
 }
 
-/* 1. Barra de navegación metálica */
-header, nav {
-  background: linear-gradient(180deg, #38302B 0%, #1F1A17 100%) !important;
-  border-bottom: 1px solid #D4AF37 !important;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.35) !important;
-}
-
-nav a, .logo {
-  color: #D4AF37 !important;
-  background-color: transparent !important;
-  font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
-}
-
-nav a:hover {
-  color: #FFF8DC !important;
-}
-
-/* 2. Botones de navegación */
-button, .btn-secondary {
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: #D4AF37 !important;
-  border: 1px solid #D4AF37 !important;
-  border-radius: 8px !important;
-  padding: 8px 18px !important;
-  font-weight: 600 !important;
-  transition: all 0.2s ease-in-out !important;
-}
-
-button:hover, .btn-secondary:hover {
-  background: rgba(212, 175, 55, 0.15) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 0 10px rgba(212, 175, 55, 0.3) !important;
-}
-
-header button, nav button, header .btn-primary, nav .btn-primary {
-  background: linear-gradient(180deg, #4A3E35 0%, #1A1512 100%) !important;
-  color: #FFF8DC !important;
-  border: 1px solid #D4AF37 !important;
-  border-radius: 8px !important;
-  padding: 8px 22px !important;
-  font-weight: 700 !important;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4) !important;
-}
-
-header button:hover, nav button:hover, header .btn-primary:hover, nav .btn-primary:hover {
-  background: linear-gradient(180deg, #5C4D42 0%, #2A221E 100%) !important;
-  border-color: #FFF8DC !important;
-  color: #FFFFFF !important;
-}
-
-/* 3. Estilo y textura sofisticada para el Banner Principal */
-main > div:first-of-type, .hero-section {
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08) !important;
-  border-radius: 12px !important;
-  overflow: hidden;
-}
-
-/* Lado izquierdo del banner (Fondo arena con textura sutil) */
-main > div:first-of-type > div:first-child, .hero-left {
-  background: linear-gradient(135deg, #EFECE6 0%, #E2DDD5 100%) !important;
-  position: relative;
-}
-
-/* Lado derecho del banner (Fondo verde oscuro elegante tipo estudio) */
-main > div:first-of-type > div:last-child, .hero-right {
-  background: radial-gradient(circle at center, #2D4035 0%, #1A261F 100%) !important;
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.4);
-}
-
-/* 4. Botón dentro del banner ("Encuentra tu barbería") */
-main button, main .btn-primary, .bg-blue-600 {
-  background: linear-gradient(135deg, #2D4035 0%, #1A261F) !important;
-  color: #D4AF37 !important;
-  border: 1px solid rgba(212, 175, 55, 0.4) !important;
-  border-radius: 6px !important;
-  padding: 10px 20px !important;
-  font-weight: 600 !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  transition: all 0.2s ease-in-out;
-}
-
-main button:hover, main .btn-primary:hover, .bg-blue-600:hover {
-  background: linear-gradient(135deg, #3A5244 0%, #2D4035) !important;
-  border-color: #D4AF37 !important;
-  color: #FFF8DC !important;
-}
 .hero-media {
   display: flex;
   align-items: center;
@@ -244,5 +266,19 @@ main button:hover, main .btn-primary:hover, .bg-blue-600:hover {
   max-width: 340px;
   height: auto;
   display: block;
-  border-radius: 16px;
+  border-radius: 20px;
+  box-shadow: 0 20px 50px rgba(24, 24, 27, 0.12);
+}
+
+:root[data-theme="dark"] .hero-logo-full {
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="dark"] .topbar {
+  background-color: rgba(18, 18, 16, 0.92);
+  border-bottom-color: var(--border-hairline);
+}
+
+:root[data-theme="dark"] .account-name {
+  color: #ffffff;
 }

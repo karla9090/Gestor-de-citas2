@@ -3,13 +3,13 @@ import { api, money, dateLabel } from "../api";
 import { addManagementChange, agendaEvent, localRequests, watchQueue } from "../pwa/reservas";
 import { accountList, accountSnapshot, profileFields } from "../pwa/cuentas";
 import ShopPhoto from "../pwa/ShopPhoto";
-import LocalBookings from "../pwa/LocalBookings";
 import { emptyTeam, managementRoute, managementView, serverId } from "../pwa/gestion";
 import Field from "../components/Field";
 import ReviewList from "../components/ReviewList";
 import Bookings from "./Bookings";
 import LocationMap from "../maps/LocationMap";
 import { validCoordinates } from "../maps/mapRegion";
+
 const initialShop = {
   name: "",
   description: "",
@@ -19,79 +19,133 @@ const initialShop = {
   longitude: null,
   timeZone: "America/Merida",
 };
+
 function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onChooseBranches }) {
   const [shopRows, setShopRows] = useState([]);
-  const [choice,setSelected] = useState(() => selectedShop ? String(selectedShop.id) : "");
-  const selected = choice ? String(serverId(owner,Number(choice))) : "";
+  const [choice, setSelected] = useState(() => (selectedShop ? String(selectedShop.id) : ""));
+  const selected = choice ? String(serverId(owner, Number(choice))) : "";
   const [edit, setEdit] = useState(null);
-  const [details,setDetails] = useState(null);
-  const [rows,setRows] = useState(() => localRequests(owner,"Barber"));
-  const [cuts,setCuts] = useState([]);
-  const [employee,setBarberId] = useState("");
-  const barberId = employee ? String(serverId(owner,Number(employee))) : "";
-  const [tab,setTab] = useState("profile");
-  const [busy,setBusy] = useState(false);
+  const [details, setDetails] = useState(null);
+  const [rows, setRows] = useState(() => localRequests(owner, "Barber"));
+  const [cuts, setCuts] = useState([]);
+  const [employee, setBarberId] = useState("");
+  const barberId = employee ? String(serverId(owner, Number(employee))) : "";
+  const [tab, setTab] = useState(() => (selectedShop ? "team" : "profile"));
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => watchQueue(() => setRows(localRequests(owner,"Barber"))),[owner]);
+  const goToNextTab = useCallback(
+    (currentTab, shopIdValue = selected) => {
+      const order = [
+        "profile",
+        "team",
+        "products",
+        ...(Number(shopIdValue) > 0 ? ["reviews"] : []),
+      ];
+      const index = order.indexOf(currentTab);
+      if (index !== -1 && index < order.length - 1) {
+        setTab(order[index + 1]);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    [selected]
+  );
+
+  useEffect(() => watchQueue(() => setRows(localRequests(owner, "Barber"))), [owner]);
   useEffect(() => {
     let version = 0;
     async function load() {
       const turn = ++version;
       try {
-        const [list,catalog] = await Promise.all([accountList(owner,"profile"),accountList(owner,"catalog")]);
+        const [list, catalog] = await Promise.all([
+          accountList(owner, "profile"),
+          accountList(owner, "catalog"),
+        ]);
         if (version !== turn) return;
         setShopRows(list);
         setCuts(catalog);
-      } catch (error) { if (version === turn) notify(error.message); }
+      } catch (error) {
+        if (version === turn) notify(error.message);
+      }
     }
     load();
-    const unlisten = listenForRefresh(owner,load);
-    return () => { ++version; unlisten(); };
-  }, [owner,notify]);
+    const unlisten = listenForRefresh(owner, load);
+    return () => {
+      ++version;
+      unlisten();
+    };
+  }, [owner, notify]);
+
   useEffect(() => {
     if (Number(selected) <= 0) return;
     let version = 0;
     async function load() {
       const turn = ++version;
       try {
-        const [team,photos] = await Promise.all([
-          accountList(owner,"team:"+selected), accountList(owner,"photos:"+selected),
+        const [team, photos] = await Promise.all([
+          accountList(owner, "team:" + selected),
+          accountList(owner, "photos:" + selected),
         ]);
-        if (turn === version) setDetails({id:selected,team,photos});
-      } catch (error) { if (turn === version) notify(error.message); }
+        if (turn === version) setDetails({ id: selected, team, photos });
+      } catch (error) {
+        if (turn === version) notify(error.message);
+      }
     }
     load();
-    const unlisten = listenForRefresh(owner,load);
-    return () => { ++version; unlisten(); };
-  }, [owner,selected,notify]);
+    const unlisten = listenForRefresh(owner, load);
+    return () => {
+      ++version;
+      unlisten();
+    };
+  }, [owner, selected, notify]);
 
   const data = details?.id === selected ? details : null;
-  const teamBase = data?.team || (Number(selected) < 0 ? emptyTeam() : accountSnapshot(owner,"team:"+selected,"Barber"));
-  const photosBase = data?.photos || accountSnapshot(owner,"photos:"+selected,"Barber") || [];
-  const view = managementView(owner,selected,shopRows,teamBase,photosBase,rows);
-  const { shops,team,photos } = view;
-  const saved = shops.find(s => s.id === Number(selected)) || selectedShop || initialShop;
+  const teamBase =
+    data?.team ||
+    (Number(selected) < 0 ? emptyTeam() : accountSnapshot(owner, "team:" + selected, "Barber"));
+  const photosBase =
+    data?.photos || accountSnapshot(owner, "photos:" + selected, "Barber") || [];
+  const view = managementView(owner, selected, shopRows, teamBase, photosBase, rows);
+  const { shops, team, photos } = view;
+  const saved = shops.find((s) => s.id === Number(selected)) || selectedShop || initialShop;
   const shop = edit?.value || saved;
-  function setShop(value) { setEdit({base: edit?.base || profileFields(saved), value}); }
+
+  function setShop(value) {
+    setEdit({ base: edit?.base || profileFields(saved), value });
+  }
+
   const savedShopRef = useRef(saved);
-  useLayoutEffect(() => { savedShopRef.current = saved; }, [saved]);
+  useLayoutEffect(() => {
+    savedShopRef.current = saved;
+  }, [saved]);
+
   // Keep the GPS callback stable while the saved profile refreshes in the background.
-  const setLocation = useCallback(point => {
-    const initial = profileFields(savedShopRef.current);
-    setEdit(previous => ({
-      base: previous?.base || initial,
-      value: { ...(previous?.value || initial), ...point },
-    }));
-  }, [savedShopRef]);
+  const setLocation = useCallback(
+    (point) => {
+      const initial = profileFields(savedShopRef.current);
+      setEdit((previous) => ({
+        base: previous?.base || initial,
+        value: { ...(previous?.value || initial), ...point },
+      }));
+    },
+    [savedShopRef]
+  );
 
   function write(action, target, body) {
     if (!navigator.locks) {
-      const {path,method} = managementRoute(action,Number(target));
-      return api(path,{method,body});
+      const { path, method } = managementRoute(action, Number(target));
+      return api(path, { method, body });
     }
-    return addManagementChange(owner,action,Number(selected),Number(target),body,view,
-      action === "editShop" ? edit?.base : undefined);
+    return addManagementChange(
+      owner,
+      action,
+      Number(selected),
+      Number(target),
+      body,
+      view,
+      action === "editShop" ? edit?.base : undefined
+    );
   }
+
   async function action(fn) {
     setBusy(true);
     try {
@@ -99,32 +153,59 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
       if (!navigator.locks) window.dispatchEvent(new Event(agendaEvent));
       if (!navigator.locks) notify("Cambios guardados.");
       return true;
-    } catch (error) { notify(error.message); return false; }
-    finally { setBusy(false); }
+    } catch (error) {
+      notify(error.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function saveShop(e) {
     e.preventDefault();
     if (!validCoordinates(shop.latitude, shop.longitude)) {
-      notify("Selecciona la ubicación de la barbería en el mapa o usa la ubicación precisa del teléfono antes de guardar.");
+      notify(
+        "Selecciona la ubicación de la barbería en el mapa o usa la ubicación precisa del teléfono antes de guardar."
+      );
       return;
     }
-    if (selected && JSON.stringify(profileFields(shop)) === JSON.stringify(edit?.base || profileFields(saved))) return;
+    if (
+      selected &&
+      JSON.stringify(profileFields(shop)) === JSON.stringify(edit?.base || profileFields(saved))
+    ) {
+      goToNextTab("profile", selected);
+      return;
+    }
     await action(async () => {
-      const result = await write(selected ? "editShop" : "addShop", Number(selected), profileFields(shop));
+      const result = await write(
+        selected ? "editShop" : "addShop",
+        Number(selected),
+        profileFields(shop)
+      );
+      const nextId = result?.id ? String(result.id) : selected;
       if (!selected && result?.id) setSelected(String(result.id));
       setEdit(null);
       if (result?.id || selected) await onSaved(result?.id || Number(selected));
+      goToNextTab("profile", nextId);
     });
   }
+
   const barber = team?.barbers.find((b) => b.id === Number(barberId));
+
   return (
     <section>
       <p className="eyebrow">TU NEGOCIO, A TU MANERA</p>
       <div className="section-head">
         <h1>{selectedShop ? selectedShop.name : "Registrar barbería"}</h1>
         <div className="actions">
-          <button className="outline" onClick={onChooseBranches}>Mis sucursales</button>
-          {selected && <button className="primary" onClick={onAddBranch}>Agregar nueva sucursal</button>}
+          <button className="outline" onClick={onChooseBranches}>
+            Mis sucursales
+          </button>
+          {selected && (
+            <button className="primary" onClick={onAddBranch}>
+              Agregar nueva sucursal
+            </button>
+          )}
         </div>
         {selected && (
           <button className="outline" onClick={() => open(Number(selected))}>
@@ -132,7 +213,6 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
           </button>
         )}
       </div>
-      <LocalBookings owner={owner} role="Barber" />
       <div className="toolbar">
         <div className="tabs">
           {[
@@ -151,16 +231,29 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
           ))}
         </div>
       </div>
-      {tab === "reviews" && Number(selected) > 0 && <>
-        <ReviewList owner={owner} role="Barber" endpoint={`/manage/shops/${selected}/reviews`} title="Reseñas recibidas" />
-        <Bookings key={selected} user={{ id: owner, role: "Barber" }} shopId={Number(selected)} notify={notify} reviewsOnly />
-      </>}
+
+      {tab === "reviews" && Number(selected) > 0 && (
+        <>
+          <ReviewList
+            owner={owner}
+            role="Barber"
+            endpoint={`/manage/shops/${selected}/reviews`}
+            title="Reseñas recibidas"
+          />
+          <Bookings
+            key={selected}
+            user={{ id: owner, role: "Barber" }}
+            shopId={Number(selected)}
+            notify={notify}
+            reviewsOnly
+          />
+        </>
+      )}
+
       {tab === "profile" && (
         <div className="manage-columns">
           <form className="panel" onSubmit={saveShop}>
-            <h2>
-              {selected ? "Datos del establecimiento" : "Publica tu barbería"}
-            </h2>
+            <h2>{selected ? "Datos del establecimiento" : "Publica tu barbería"}</h2>
             {[
               ["name", "Nombre", 120],
               ["description", "Descripción", 2000],
@@ -177,23 +270,31 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                 />
               </Field>
             ))}
-            <LocationMap latitude={shop.latitude} longitude={shop.longitude} editable existing={Boolean(selected)} onChange={setLocation} />
+            <LocationMap
+              latitude={shop.latitude}
+              longitude={shop.longitude}
+              editable
+              existing={Boolean(selected)}
+              onChange={setLocation}
+            />
             <p className="muted">
-              Confirma el pin en el lugar exacto del local. Sus horarios usan la zona horaria indicada.
+              Confirma el pin en el lugar exacto del local. Sus horarios usan la zona horaria
+              indicada.
             </p>
             <button className="primary" disabled={busy}>
               {busy
                 ? "Guardando…"
                 : selected
-                  ? "Guardar perfil"
+                  ? "Guardar perfil y continuar →"
                   : "Registrar barbería"}
             </button>
           </form>
+
           <section className="panel">
             <h2>Fotografías del local</h2>
             <p className="muted">
-              Opcionales. Añade fotos del exterior y del interior. JPEG, PNG o
-              WebP; hasta 5 MB por foto.
+              Opcionales. Añade fotos del exterior y del interior. JPEG, PNG o WebP; hasta 5 MB por
+              foto.
             </p>
             {selected ? (
               <>
@@ -235,11 +336,7 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                         <button
                           disabled={busy}
                           className="text-button"
-                          onClick={() =>
-                            action(() =>
-                              write("deletePhoto", p.id),
-                            )
-                          }
+                          onClick={() => action(() => write("deletePhoto", p.id))}
                         >
                           Quitar
                         </button>
@@ -254,11 +351,10 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
           </section>
         </div>
       )}
+
       {tab === "team" &&
         (!selected ? (
-          <p className="empty">
-            Registra primero tu barbería en Perfil y fotos.
-          </p>
+          <p className="empty">Registra primero tu barbería en Perfil y fotos.</p>
         ) : !team ? (
           <p className="empty">Cargando equipo…</p>
         ) : (
@@ -286,10 +382,7 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                   </button>
                 </form>
                 <Field label="Barbero a configurar">
-                  <select
-                    value={barberId}
-                    onChange={(e) => setBarberId(e.target.value)}
-                  >
+                  <select value={barberId} onChange={(e) => setBarberId(e.target.value)}>
                     <option value="">Selecciona un barbero</option>
                     {team.barbers.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -307,9 +400,9 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                       const f = new FormData(e.currentTarget);
                       action(() =>
                         write("editBarber", barber.id, {
-                            name: f.get("name"),
-                            active: f.get("active") === "on",
-                          }),
+                          name: f.get("name"),
+                          active: f.get("active") === "on",
+                        })
                       );
                     }}
                   >
@@ -335,12 +428,13 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                   </form>
                 )}
               </section>
+
               {barber ? (
                 <section className="panel">
                   <h2>Cortes que realiza {barber.name}</h2>
                   <p className="muted">
-                    Selecciona un corte compartido y define precio y duración.
-                    Guardar un corte existente actualiza su oferta.
+                    Selecciona un corte compartido y define precio y duración. Guardar un corte
+                    existente actualiza su oferta.
                   </p>
                   <form
                     key={barber.id}
@@ -349,11 +443,11 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                       const f = new FormData(e.currentTarget);
                       action(() =>
                         write("service", barber.id, {
-                            haircutId: Number(f.get("haircutId")),
-                            price: Number(f.get("price")),
-                            minutes: Number(f.get("minutes")),
-                            active: true,
-                          }),
+                          haircutId: Number(f.get("haircutId")),
+                          price: Number(f.get("price")),
+                          minutes: Number(f.get("minutes")),
+                          active: true,
+                        })
                       );
                     }}
                   >
@@ -397,11 +491,9 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                     .map((o) => (
                       <div key={o.id} className="list-row">
                         <span>
-                          {cuts.find((c) => c.id === o.haircutId)?.name ||
-                            "Corte desactivado"}
+                          {cuts.find((c) => c.id === o.haircutId)?.name || "Corte desactivado"}
                           <small>
-                            {money(o.price)} · {o.minutes} min ·{" "}
-                            {o.active ? "Activo" : "Inactivo"}
+                            {money(o.price)} · {o.minutes} min · {o.active ? "Activo" : "Inactivo"}
                           </small>
                         </span>
                         <button
@@ -409,7 +501,7 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                           className="outline small"
                           onClick={() =>
                             action(() =>
-                              write("service", barber.id, { ...o, active: !o.active }),
+                              write("service", barber.id, { ...o, active: !o.active })
                             )
                           }
                         >
@@ -420,11 +512,11 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                 </section>
               ) : (
                 <section className="empty">
-                  Selecciona un barbero para configurar sus servicios y
-                  horarios.
+                  Selecciona un barbero para configurar sus servicios y horarios.
                 </section>
               )}
             </div>
+
             {barber && (
               <div className="manage-columns">
                 <Schedule
@@ -433,11 +525,10 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                   periods={team.periods.filter((p) => p.barberId === barber.id)}
                   zone={shop.timeZone}
                   busy={busy}
-                  save={(periods) =>
-                    action(() =>
-                      write("schedule", barber.id, periods),
-                    )
-                  }
+                  save={async (periods) => {
+                    const ok = await action(() => write("schedule", barber.id, periods));
+                    if (ok) goToNextTab("team");
+                  }}
                 />
                 <section className="panel">
                   <h2>Descansos y bloqueos</h2>
@@ -451,9 +542,9 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                       const f = new FormData(e.currentTarget);
                       action(() =>
                         write("addBlock", barber.id, {
-                            start: new Date(f.get("start")).toISOString(),
-                            end: new Date(f.get("end")).toISOString(),
-                          }),
+                          start: new Date(f.get("start")).toISOString(),
+                          end: new Date(f.get("end")).toISOString(),
+                        })
                       );
                     }}
                   >
@@ -473,18 +564,12 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
                       <div className="list-row" key={b.id}>
                         <span>
                           {dateLabel(b.startUtc + "Z", shop.timeZone)}
-                          <small>
-                            Hasta {dateLabel(b.endUtc + "Z", shop.timeZone)}
-                          </small>
+                          <small>Hasta {dateLabel(b.endUtc + "Z", shop.timeZone)}</small>
                         </span>
                         <button
                           className="text-button"
                           disabled={busy}
-                          onClick={() =>
-                            action(() =>
-                              write("deleteBlock", b.id),
-                            )
-                          }
+                          onClick={() => action(() => write("deleteBlock", b.id))}
                         >
                           Quitar
                         </button>
@@ -495,6 +580,7 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
             )}
           </>
         ))}
+
       {tab === "products" &&
         (!selected ? (
           <p className="empty">Registra primero una barbería.</p>
@@ -502,55 +588,61 @@ function Manage({ open, notify, owner, selectedShop, onSaved, onAddBranch, onCho
           <section className="panel">
             <h2>Productos y existencias</h2>
             <p className="muted">
-              Indica las unidades disponibles, descontando los encargos activos.
-              Cancelar una cita devuelve sus unidades automáticamente.
+              Indica las unidades disponibles, descontando los encargos activos. Cancelar una cita
+              devuelve sus unidades automáticamente.
             </p>
             <ProductEditor
               key={selected}
               busy={busy}
-              save={(p) =>
-                action(() =>
-                  write("addProduct", selected, p),
-                )
-              }
+              save={(p) => action(() => write("addProduct", selected, p))}
             />
             {team?.products.map((p) => (
               <ProductEditor
                 key={JSON.stringify(p)}
                 product={p}
                 busy={busy}
-                save={(r) =>
-                  action(() =>
-                    write("editProduct", p.id, r),
-                  )
-                }
+                save={(r) => action(() => write("editProduct", p.id, r))}
               />
             ))}
+            {Number(selected) > 0 && (
+              <div className="actions" style={{ marginTop: "24px", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => goToNextTab("products")}
+                >
+                  Continuar a Reseñas →
+                </button>
+              </div>
+            )}
           </section>
         ))}
     </section>
   );
 }
-function listenForRefresh(owner,load) {
-  const changed = event => {
-    if (event.newValue === null && event.key?.startsWith("entrecortes:reserva:barbero:"+owner+":")) load();
+
+function listenForRefresh(owner, load) {
+  const changed = (event) => {
+    if (event.newValue === null && event.key?.startsWith("entrecortes:reserva:barbero:" + owner + ":"))
+      load();
   };
-  window.addEventListener("storage",changed);
-  window.addEventListener("online",load);
-  window.addEventListener(agendaEvent,load);
+  window.addEventListener("storage", changed);
+  window.addEventListener("online", load);
+  window.addEventListener(agendaEvent, load);
   return () => {
-    window.removeEventListener("storage",changed);
-    window.removeEventListener("online",load);
-    window.removeEventListener(agendaEvent,load);
+    window.removeEventListener("storage", changed);
+    window.removeEventListener("online", load);
+    window.removeEventListener(agendaEvent, load);
   };
 }
+
 function Schedule({ barber, periods, zone, save, busy }) {
   const [rows, setRows] = useState(
     periods.map((p) => ({
       day: p.day,
       startMinute: p.startMinute,
       endMinute: p.endMinute,
-    })),
+    }))
   );
   const format = (value) =>
     `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -565,9 +657,8 @@ function Schedule({ barber, periods, zone, save, busy }) {
     <section className="panel">
       <h2>Horario de {barber.name}</h2>
       <p className="muted">
-        Zona: {zone}. Usa dos periodos en un día para dejar un descanso entre
-        ellos. Los cambios aplican a nuevas reservas; las citas existentes
-        conservan su horario.
+        Zona: {zone}. Usa dos periodos en un día para dejar un descanso entre ellos. Los cambios
+        aplican a nuevas reservas; las citas existentes conservan su horario.
       </p>
       <form
         onSubmit={(e) => {
@@ -582,19 +673,13 @@ function Schedule({ barber, periods, zone, save, busy }) {
               value={r.day}
               onChange={(e) => update(i, "day", Number(e.target.value))}
             >
-              {[
-                "Domingo",
-                "Lunes",
-                "Martes",
-                "Miércoles",
-                "Jueves",
-                "Viernes",
-                "Sábado",
-              ].map((d, v) => (
-                <option key={v} value={v}>
-                  {d}
-                </option>
-              ))}
+              {["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"].map(
+                (d, v) => (
+                  <option key={v} value={v}>
+                    {d}
+                  </option>
+                )
+              )}
             </select>
             <input
               aria-label="Hora de inicio"
@@ -623,20 +708,19 @@ function Schedule({ barber, periods, zone, save, busy }) {
           <button
             type="button"
             className="outline"
-            onClick={() =>
-              setRows([...rows, { day: 1, startMinute: 540, endMinute: 1080 }])
-            }
+            onClick={() => setRows([...rows, { day: 1, startMinute: 540, endMinute: 1080 }])}
           >
             + Periodo
           </button>
           <button disabled={busy} className="primary">
-            Guardar horario
+            Guardar horario y continuar →
           </button>
         </div>
       </form>
     </section>
   );
 }
+
 function ProductEditor({ product, save, busy }) {
   return (
     <form
@@ -658,12 +742,7 @@ function ProductEditor({ product, save, busy }) {
       <h3>{product ? product.name : "Nuevo producto"}</h3>
       <div className="form-row">
         <Field label="Nombre">
-          <input
-            name="name"
-            required
-            maxLength="120"
-            defaultValue={product?.name}
-          />
+          <input name="name" required maxLength="120" defaultValue={product?.name} />
         </Field>
         <Field label="Descripción">
           <input
@@ -697,11 +776,7 @@ function ProductEditor({ product, save, busy }) {
       </div>
       <div className="actions">
         <label className="checkbox">
-          <input
-            type="checkbox"
-            name="active"
-            defaultChecked={product?.active ?? true}
-          />{" "}
+          <input type="checkbox" name="active" defaultChecked={product?.active ?? true} />{" "}
           Publicado
         </label>
         <button className="outline small" disabled={busy}>

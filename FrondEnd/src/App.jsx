@@ -16,21 +16,44 @@ import Catalog from "./pages/Catalog";
 import Branches from "./pages/Branches";
 import useBranches from "./branches/useBranches";
 import OfflineMaps from "./maps/OfflineMaps";
-// Importación del componente de Realidad Aumentada (RA)
 import { SimulacionView } from "./components/Simulacion/SimulacionView";
+
+const pageKey = "kiinbarber:page";
+const shopKey = "kiinbarber:shopId";
+const themeKey = "kiinbarber:theme";
 
 function App() {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
-  const [page, setPage] = useState("explore");
-  const [shopId, setShopId] = useState(null);
+  const [page, setPage] = useState(() => sessionStorage.getItem(pageKey) || "explore");
+  const [shopId, setShopId] = useState(() => {
+    const saved = sessionStorage.getItem(shopKey);
+    return saved ? Number(saved) : null;
+  });
+  const [cutFilter, setCutFilter] = useState(null);
+  const [theme, setTheme] = useState(() => localStorage.getItem(themeKey) || "light");
   const [message, setMessage] = useState("");
   const [auth, setAuth] = useState(false);
   const sessionVersion = useRef(0);
+  const restoredPage = useRef(Boolean(sessionStorage.getItem(pageKey)));
 
   const branches = useBranches();
   const loadBranches = branches.load;
   const activeShop = branches.shops.find((shop) => shop.id === branches.activeShopId);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(themeKey, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    sessionStorage.setItem(pageKey, page);
+  }, [page]);
+
+  useEffect(() => {
+    if (shopId) sessionStorage.setItem(shopKey, String(shopId));
+    else sessionStorage.removeItem(shopKey);
+  }, [shopId]);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +82,7 @@ function App() {
         ++sessionVersion.current;
         setUser(localStorage.getItem(logoutKey) ? null : offlineAccount());
         setPage("explore");
+        setShopId(null);
         refresh();
       }
     }
@@ -92,25 +116,26 @@ function App() {
   useEffect(() => {
     if (role !== "Barber" || !owner) return;
     let active = true;
-    loadBranches({id:owner, role}, null, true).then(destination => {
-      if (active && destination) setPage(destination.page);
-    }).catch(error => {if (active) setMessage(error.message);});
-    return () => {active=false;};
+    loadBranches({ id: owner, role }, null, true).then((destination) => {
+      if (active && destination && !restoredPage.current) setPage(destination.page);
+      restoredPage.current = false;
+    }).catch((error) => { if (active) setMessage(error.message); });
+    return () => { active = false; };
   }, [owner, role, loadBranches]);
 
   useEffect(() => {
     if (!owner) return;
-    const sync = () => syncRequests(owner, role).catch(error => {
+    const sync = () => syncRequests(owner, role).catch((error) => {
       if (!(error instanceof TypeError)) setMessage(error.message);
     });
     sync();
     const onVisible = () => { if (document.visibilityState === "visible") sync(); };
-    document.addEventListener("visibilitychange",onVisible);
+    document.addEventListener("visibilitychange", onVisible);
     const stopWatching = watchConnection(() => { if (serverOnline()) sync(); });
     window.addEventListener(queueEvent, sync);
     const timer = window.setInterval(sync, 20000);
     return () => {
-      document.removeEventListener("visibilitychange",onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
       stopWatching();
       window.removeEventListener(queueEvent, sync);
       window.clearInterval(timer);
@@ -118,8 +143,8 @@ function App() {
   }, [owner, role]);
 
   useEffect(() => {
-    if (message !== "Sesión iniciada." || !window.matchMedia("(max-width: 650px)").matches) return;
-    const timer = window.setTimeout(() => setMessage(""), 2200);
+    if (message !== "Sesión iniciada.") return;
+    const timer = window.setTimeout(() => setMessage(""), 2500);
     return () => window.clearTimeout(timer);
   }, [message]);
 
@@ -133,6 +158,12 @@ function App() {
     setPage("explore");
   }
 
+  function openShopFromSimulator(id, cut) {
+    setCutFilter({ name: cut.name, haircutId: cut.haircutId || null });
+    setShopId(id);
+    setPage("explore");
+  }
+
   return (
     <>
       <ConnectionNotice key={role + ":" + owner} owner={owner} role={role} sessionReady={ready} />
@@ -141,6 +172,7 @@ function App() {
           className="brand"
           onClick={() => {
             setShopId(null);
+            setCutFilter(null);
             setPage("explore");
           }}
         >
@@ -153,7 +185,7 @@ function App() {
         <nav aria-label="Navegación principal">
           <button
             className={page === "explore" ? "nav active" : "nav"}
-              aria-current={page === "explore" ? "page" : undefined}
+            aria-current={page === "explore" ? "page" : undefined}
             onClick={() => {
               setPage("explore");
               setShopId(null);
@@ -162,10 +194,9 @@ function App() {
             Explorar
           </button>
 
-          {/* Botón de navegación para acceder a la previsualización por Realidad Aumentada (RF-09, RF-12) */}
           <button
             className={page === "simulacion" ? "nav active" : "nav"}
-              aria-current={page === "simulacion" ? "page" : undefined}
+            aria-current={page === "simulacion" ? "page" : undefined}
             onClick={() => {
               setPage("simulacion");
               setShopId(null);
@@ -174,12 +205,11 @@ function App() {
             Simulador RA
           </button>
 
-          <button className={page === "offlineMaps" ? "nav active" : "nav"} aria-current={page === "offlineMaps" ? "page" : undefined} onClick={() => setPage("offlineMaps")}>Mapa offline</button>
           {user && (
             <button
               className={page === "bookings" ? "nav active" : "nav"}
               aria-current={page === "bookings" ? "page" : undefined}
-              onClick={() => user.role === "Barber" && !activeShop ? manageShop() : setPage("bookings")}
+              onClick={() => (user.role === "Barber" && !activeShop ? manageShop() : setPage("bookings"))}
             >
               Mis citas
             </button>
@@ -199,48 +229,53 @@ function App() {
             </button>
           )}
         </nav>
-        {user?.role === "Barber" && branches.shops.length > 0 && (
-          <label className="branch-nav">Sucursal activa
-            <select aria-label="Sucursal activa" value={branches.activeShopId ?? ""}
-              onChange={(event) => event.target.value ? chooseShop(event.target.value) : setPage("branches")}>
-              <option value="">Seleccionar sucursal</option>
-              {branches.shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
-            </select>
-          </label>
-        )}
-        {user ? (
-          <div className="account">
-            <span className="account-name">{user.name}</span>
-            <button
-              className="outline small"
-              onClick={async () => {
-                try {
-                  ++sessionVersion.current;
-                  leaveDevice(user);
-                  branches.clear();
-                  setUser(null);
-                  setMessage("");
-                  setPage("explore");
-                  setShopId(null);
-                  setMessage("");
-                  if (navigator.onLine) await finishLogout();
-                } catch (e) {
-                  if (!(e instanceof TypeError)) setMessage(e.message);
-                }
-              }}
-            >
-              Salir
-            </button>
-          </div>
-        ) : (
+
+        <div className="account">
           <button
-            className="primary small"
-            disabled={!ready}
-            onClick={openAuth}
+            type="button"
+            className="outline small theme-toggle"
+            aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+            title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
+            onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
           >
-            Entrar / Registrarme
+            {theme === "dark" ? "☀️" : "🌙"}
           </button>
-        )}
+
+          {user ? (
+            <>
+              <span className="account-name">{user.name}</span>
+              <button
+                className="outline small"
+                onClick={async () => {
+                  try {
+                    ++sessionVersion.current;
+                    leaveDevice(user);
+                    branches.clear();
+                    sessionStorage.removeItem(pageKey);
+                    sessionStorage.removeItem(shopKey);
+                    setUser(null);
+                    setMessage("");
+                    setPage("explore");
+                    setShopId(null);
+                    if (navigator.onLine) await finishLogout();
+                  } catch (e) {
+                    if (!(e instanceof TypeError)) setMessage(e.message);
+                  }
+                }}
+              >
+                Salir
+              </button>
+            </>
+          ) : (
+            <button
+              className="primary small"
+              disabled={!ready}
+              onClick={openAuth}
+            >
+              Entrar / Registrarme
+            </button>
+          )}
+        </div>
         <InstallMenu />
       </header>
       {message && (
@@ -263,27 +298,52 @@ function App() {
               back={() => setShopId(null)}
               notify={setMessage}
               booked={() => setPage("bookings")}
+              preferredCut={cutFilter}
             />
           ) : (
-            <Explore open={openShop} notify={setMessage} />
+            <Explore
+              open={openShop}
+              notify={setMessage}
+              cutFilter={cutFilter}
+              onClearCutFilter={() => setCutFilter(null)}
+            />
           ))}
 
-        {/* Renderizado condicional de la vista de Realidad Aumentada */}
-        {page === "simulacion" && <SimulacionView key={role + ":" + owner} user={user} />}
+        {page === "simulacion" && (
+          <SimulacionView
+            key={role + ":" + owner}
+            user={user}
+            onOpenShopWithCut={openShopFromSimulator}
+          />
+        )}
 
         {page === "bookings" && user && (
-          <Bookings key={role + ":" + owner + ":" + branches.activeShopId} user={user}
-            shopId={role === "Barber" ? branches.activeShopId : null} notify={setMessage} />
+          <Bookings
+            key={role + ":" + owner + ":" + branches.activeShopId}
+            user={user}
+            shopId={role === "Barber" ? branches.activeShopId : null}
+            notify={setMessage}
+          />
         )}
         {page === "branches" && role === "Barber" && (
-          <Branches branches={branches} choose={chooseShop} add={() => setPage("createBranch")}
-            retry={() => loadBranches(user, null, true).catch(error => setMessage(error.message))} />
+          <Branches
+            branches={branches}
+            choose={chooseShop}
+            add={() => setPage("createBranch")}
+            retry={() => loadBranches(user, null, true).catch((error) => setMessage(error.message))}
+          />
         )}
         {(page === "createBranch" || (page === "manage" && activeShop && !branches.loading)) && role === "Barber" && (
-          <Manage key={page === "createBranch" ? "new" : String(branches.activeShopId)}
-            owner={owner} selectedShop={page === "manage" ? activeShop : null}
-            open={openShop} notify={setMessage} onSaved={savedShop}
-            onAddBranch={() => setPage("createBranch")} onChooseBranches={() => setPage("branches")} />
+          <Manage
+            key={page === "createBranch" ? "new" : String(branches.activeShopId)}
+            owner={owner}
+            selectedShop={page === "manage" ? activeShop : null}
+            open={openShop}
+            notify={setMessage}
+            onSaved={savedShop}
+            onAddBranch={() => setPage("createBranch")}
+            onChooseBranches={() => setPage("branches")}
+          />
         )}
         {page === "admin" && user?.role === "Admin" && (
           <Catalog key={user.id} owner={user.id} notify={setMessage} />
@@ -302,7 +362,6 @@ function App() {
             setUser(u);
             setAuth(false);
             setMessage("Sesión iniciada.");
-
           }}
         />
       )}
