@@ -30,11 +30,18 @@ async function activeWorker(registration) {
 }
 
 export function offlineShell() {
-  if (!installation) installation = install().catch(error => {
-    installation = undefined;
-    throw error;
-  });
+  if (!installation) installation = install().finally(() => { installation = undefined; });
   return installation;
+}
+
+function askWorker(worker, message, timeout) {
+  const channel = new MessageChannel();
+  let timer;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(Error("La preparación se interrumpió. Comprueba la conexión y vuelve a intentarlo.")), timeout);
+    channel.port1.onmessage = event => resolve(event.data);
+    worker.postMessage(message, [channel.port2]);
+  }).finally(() => { clearTimeout(timer); channel.port1.close(); });
 }
 
 async function install() {
@@ -47,14 +54,29 @@ async function install() {
   } catch {
     throw Error("Chrome no pudo instalar la copia sin conexión. Comprueba que HTTPS aparezca sin advertencias y vuelve a abrir EntreCortes.");
   }
-  await activeWorker(registration);
-  const entry = document.querySelector('script[type="module"][src]').src;
-  const names = await caches.keys();
-  for (const name of names.filter(n => n.startsWith("kiin-ra-shell-"))) {
-    // El worker sólo activa el build después de guardar juntos el documento, JS, detector e iconos.
-    if (await (await caches.open(name)).match(entry)) return;
+  let worker = await activeWorker(registration);
+  const entry = new URL(document.querySelector('script[type="module"][src]').src).pathname;
+  let status = await askWorker(worker, {type: "RA_STATUS"}, 10000);
+  if (status.entry !== entry) {
+    // An older worker may still control this window during a deployment.
+    await registration.update();
+    worker = await activeWorker(registration);
+    status = await askWorker(worker, {type: "RA_STATUS"}, 10000);
+    if (status.entry !== entry) throw Error("La aplicación se actualizó. Vuelve a abrirla con conexión.");
   }
-  throw Error("Hay una versión nueva de EntreCortes. Vuelve a abrir la aplicación con conexión.");
+  if (!status.shellReady) {
+    const result = await askWorker(worker, {type: "PWA_SHELL_REPAIR", entry}, 180000);
+    if (!result.ready) throw Error(result.message || "No se pudo recuperar la copia sin conexión.");
+  }
+  if (!status.ready) worker.postMessage({type: "PWA_REPAIR", entry});
+  return worker;
+}
+
+export async function prepareSimulator() {
+  const worker = await offlineShell();
+  const entry = new URL(document.querySelector('script[type="module"][src]').src).pathname;
+  const result = await askWorker(worker, {type: "PWA_REPAIR", entry}, 180000);
+  if (!result.ready) throw Error(result.message || "No se pudo descargar el simulador.");
 }
 
 export async function prepareAccount(owner, role, current) {

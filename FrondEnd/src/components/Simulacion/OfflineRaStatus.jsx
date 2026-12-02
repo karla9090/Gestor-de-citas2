@@ -1,3 +1,4 @@
+import { prepareSimulator } from "../../pwa/preparacion";
 import { useEffect, useState } from "react";
 
 async function askStatus(registration) {
@@ -7,21 +8,6 @@ async function askStatus(registration) {
     const timer = setTimeout(() => { channel.port1.close(); resolve(null); }, 3000);
     channel.port1.onmessage = event => { clearTimeout(timer); channel.port1.close(); resolve(event.data); };
     registration.active.postMessage({ type: "RA_STATUS" }, [channel.port2]);
-  });
-}
-function waitForWorker(worker, states) {
-  if (!worker || states.includes(worker.state)) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error("La actualización no terminó. Revisa tu conexión e inténtalo de nuevo.")), 45000);
-    const changed = () => {
-      if (states.includes(worker.state)) finish();
-      else if (worker.state === "redundant") finish(new Error("No se pudo guardar el paquete offline. Revisa el espacio y la conexión."));
-    };
-    function finish(error) {
-      clearTimeout(timer); worker.removeEventListener("statechange", changed);
-      if (error) reject(error); else resolve();
-    }
-    worker.addEventListener("statechange", changed); changed();
   });
 }
 export default function OfflineRaStatus() {
@@ -49,23 +35,8 @@ export default function OfflineRaStatus() {
   async function prepare() {
     setBusy(true); setError("");
     try {
-      if (!window.isSecureContext || !("serviceWorker" in navigator)) throw new Error("La preparación offline necesita HTTPS o localhost y soporte de Service Worker.");
-      const registration = await navigator.serviceWorker.register("/sw.js");
-      try { await registration.update(); }
-      catch (failure) {
-        const cached = await askStatus(registration);
-        if (cached?.ready) { setStatus(cached); return; }
-        throw failure;
-      }
-      await waitForWorker(registration.installing, ["installed", "activating", "activated"]);
-      if (registration.waiting) {
-        const waiting = registration.waiting;
-        waiting.postMessage({ type: "SKIP_WAITING" });
-        await waitForWorker(waiting, ["activated"]);
-      }
-      await waitForWorker(registration.active, ["activated"]);
-      const ready = registration;
-      const value = await askStatus(ready);
+      await prepareSimulator();
+      const value = await askStatus(await navigator.serviceWorker.getRegistration());
       if (value) setStatus(value);
       if (!value?.ready) setError("La descarga o actualización sigue pendiente. Espera la barra de progreso y vuelve a comprobar.");
     } catch (failure) { setError(failure.message || "No se pudo preparar el simulador. Comprueba la conexión y el espacio disponible."); }

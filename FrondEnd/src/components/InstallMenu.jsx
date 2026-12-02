@@ -21,6 +21,7 @@ function browserHelp() {
   if (!window.isSecureContext) return "Abre K’iin BARBER con HTTPS de confianza o desde localhost para instalarla.";
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
     return "En Safari, toca Compartir y luego Agregar a inicio.";
+  if (/Android/i.test(navigator.userAgent)) return "En Chrome, abre el menú ⋮ y elige Instalar aplicación o Agregar a la pantalla principal.";
   if (/Edg\//.test(navigator.userAgent)) return "En Edge, abre el menú ⋯ y busca Aplicaciones → Instalar K’iin BARBER.";
   return "En Chrome o Edge, usa el icono de instalación de la barra de direcciones o busca Instalar en el menú del navegador.";
 }
@@ -36,7 +37,6 @@ export default function InstallMenu() {
 
   useEffect(() => {
     function available(event) {
-      if (installer) return;
       event.preventDefault();
       pending.current = event;
       setHelp("");
@@ -100,16 +100,14 @@ export default function InstallMenu() {
   return <details className="install-menu" ref={menu} onToggle={toggle}>
     <summary aria-label="Instalación y descargas de K’iin BARBER" title="Instalación y descargas">⋮</summary>
     <div className="install-options">
-      {installer ? <>
-        {packageReady
-          ? <a href={"/descargas/" + installer.file} download={installer.file}>{label}</a>
-          : <button type="button" disabled>{label}</button>}
-        {packageReady === false && <p role="status">El instalador no está disponible. Comprueba la conexión con K’iin BARBER y vuelve a abrir este menú.</p>}
-      </> : <>
-        {installed ? <p>K’iin BARBER está instalada en este dispositivo.</p> :
-          <button type="button" disabled={busy} onClick={install}>Instalar K’iin BARBER</button>}
-        {help && <p role="status">{help}</p>}
-      </>}
+      {installer && packageReady === true ? (
+        <a href={"/descargas/" + installer.file} download={installer.file}>{label}</a>
+      ) : installed ? (
+        <p>K’iin BARBER está instalada en este dispositivo.</p>
+      ) : (
+        <button type="button" disabled={busy} onClick={install}>Instalar K’iin BARBER</button>
+      )}
+      {help && <p role="status">{help}</p>}
     </div>
   </details>;
 }

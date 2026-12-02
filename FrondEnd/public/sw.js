@@ -4,34 +4,65 @@ const PREFIX = "kiin-ra-shell-";
 const CACHE = PREFIX + BUILD.version;
 const previousOfflinePrefix = "entrecortes-pwa-offline-";
 
-self.addEventListener("install", event => {
-  event.waitUntil((async () => {
-    if (!BUILD.files.length) throw new Error("Compila la aplicación antes de instalar el simulador offline.");
-    const cache = await caches.open(CACHE);
-    let completed = 0;
-    const pending = [...BUILD.files];
-    async function worker() {
-      while (pending.length) {
-        const url = pending.shift();
-        const response = await fetch(new Request(url, { cache: "reload", credentials: "omit" }));
-        if (!response.ok || response.redirected || (!["/index.html", "/pwa/sin-conexion.html"].includes(url) && /text\/html/.test(response.headers.get("content-type") || ""))) {
-          throw new Error(`No se pudo preparar ${url}`);
+const entry = BUILD.files.find(path => /^\/assets\/index-[^/]+\.js$/.test(path));
+const startupAssets = BUILD.files.filter(path => path === entry || /^\/assets\/index-[^/]+\.css$/.test(path));
+const shellFiles = BUILD.files.filter(path => !path.startsWith("/ra/"));
+const simulatorFiles = BUILD.files.filter(path => path.startsWith("/ra/"));
+let preparingShell;
+let preparingSimulator;
+
+async function missingFiles(cache) {
+  const keys = await cache.keys();
+  const cached = new Set(keys.map(key => new URL(key.url).pathname));
+  return BUILD.files.filter(path => !cached.has(path));
+}
+
+async function fillCache(files) {
+  if (!entry) throw new Error("Falta la versión compilada de la aplicación.");
+  const cache = await caches.open(CACHE);
+  const missing = await missingFiles(cache);
+  const pending = missing.filter(path => files.includes(path));
+  let completed = BUILD.files.length - missing.length;
+  let failure;
+  async function download() {
+    while (!failure && pending.length) {
+      const path = pending.shift();
+      try {
+        const response = await fetch(new Request(path, { cache: "reload", credentials: "omit" }));
+        const html = response.headers.get("Content-Type")?.includes("text/html");
+        if (!response.ok || response.redirected || (path.endsWith(".html") !== Boolean(html))) {
+          throw new Error("No se pudo preparar " + path);
         }
-        await cache.put(url, response);
+        if (path === "/index.html" && !(await response.clone().text()).includes(entry)) {
+          throw new Error("La aplicación se actualizó. Vuelve a abrirla con conexión.");
+        }
+        await cache.put(path, response);
         completed++;
         const clients = await self.clients.matchAll({ includeUncontrolled: true });
         clients.forEach(client => client.postMessage({ type: "RA_CACHE_PROGRESS", completed, total: BUILD.files.length }));
-      }
+      } catch (error) { failure = error; }
     }
-    // Do not report ready or activate until every asset has been cached successfully.
-    try { await Promise.all([worker(), worker()]); }
-    catch (error) {
-      const clients = await self.clients.matchAll({ includeUncontrolled: true });
-      clients.forEach(client => client.postMessage({ type: "RA_CACHE_ERROR", message: `${error.name}: ${error.message}` }));
-      throw error;
-    }
-  })());
-});
+  }
+  await Promise.all([download(), download()]);
+  if (failure) {
+    const clients = await self.clients.matchAll({ includeUncontrolled: true });
+    clients.forEach(client => client.postMessage({ type: "RA_CACHE_ERROR", message: failure.message }));
+    throw failure;
+  }
+}
+
+function prepareShell() {
+  if (!preparingShell) preparingShell = fillCache(shellFiles).finally(() => { preparingShell = undefined; });
+  return preparingShell;
+}
+
+async function prepareCache() {
+  await prepareShell();
+  if (!preparingSimulator) preparingSimulator = fillCache(simulatorFiles).finally(() => { preparingSimulator = undefined; });
+  return preparingSimulator;
+}
+
+self.addEventListener("install", event => { event.waitUntil(prepareShell()); });
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
@@ -42,13 +73,33 @@ self.addEventListener("activate", event => {
 self.addEventListener("message", event => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
   if (event.data?.type === "RA_STATUS") event.waitUntil((async () => {
-    const keys = await (await caches.open(CACHE)).keys();
-    const cached = new Set(keys.map(key => new URL(key.url).pathname));
-    const count = BUILD.files.filter(path => cached.has(path)).length;
-    event.ports[0]?.postMessage({ ready: BUILD.files.length > 0 && count === BUILD.files.length,
-      count, total: BUILD.files.length, bytes: BUILD.bytes, version: BUILD.version });
+    const missing = await missingFiles(await caches.open(CACHE));
+    event.ports[0]?.postMessage({ ready: !!entry && !missing.length, shellReady: !!entry && !missing.some(path => shellFiles.includes(path)), entry,
+      count: BUILD.files.length - missing.length, total: BUILD.files.length, bytes: BUILD.bytes, version: BUILD.version });
+  })());
+  if (event.data?.type === "PWA_REPAIR" || event.data?.type === "PWA_SHELL_REPAIR") event.waitUntil((async () => {
+    const reply = event.ports[0];
+    try {
+      if (event.data.entry !== entry) throw new Error("La aplicación se actualizó. Vuelve a abrirla con conexión.");
+      if (event.data.type === "PWA_SHELL_REPAIR") await prepareShell();
+      else await prepareCache();
+      reply?.postMessage({ ready: true });
+    } catch (error) { reply?.postMessage({ ready: false, message: error.message }); }
   })());
 });
+// The browser can remove Cache Storage without removing the registered worker.
+function recoveryPage() {
+  const html = [
+    '<!doctype html><html lang="es"><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Recuperar la aplicación</title>',
+    '<main style="font:1rem/1.6 system-ui;max-width:32rem;margin:12vh auto;padding:1rem">',
+    '<strong>K’iin BARBER</strong><h1>Conéctate para abrir la aplicación</h1>',
+    '<p>Faltan archivos en este dispositivo. Cuando tengas internet, pulsa Reintentar para descargarlos.</p>',
+    '<a href="/">Reintentar</a></main></html>',
+  ].join("");
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request, url = new URL(request.url);
   // Never cache API responses, private data, maps or photos uploaded by users.
@@ -68,14 +119,19 @@ self.addEventListener("fetch", event => {
   }
   if (request.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
     event.respondWith((async () => {
-      const cached = await (await caches.open(CACHE)).match("/index.html");
+      const cache = await caches.open(CACHE);
+      const cached = await cache.match("/index.html");
+      let onlinePage;
       try {
         const response = await fetch(request, {cache:"no-store", signal:AbortSignal.timeout(2500)});
-        const entry = BUILD.files.find(file => /^\/assets\/index-.*\.js$/.test(file));
-        if (response.ok && response.headers.get("Content-Type")?.includes("text/html") &&
-            (await response.clone().text()).includes(entry)) return response;
-      } catch { /* Abre el build completo guardado en el dispositivo. */ }
-      return cached || Response.error();
+        if (response.ok && response.headers.get("Content-Type")?.includes("text/html")) {
+          if (!cached || (await response.clone().text()).includes(entry)) return response;
+          onlinePage = response;
+        }
+      } catch { /* Use the installed version if its startup files are available. */ }
+      if (cached && (await Promise.all(startupAssets.map(path => cache.match(path)))).every(Boolean)) return cached;
+      if (onlinePage) return onlinePage;
+      return recoveryPage();
     })());
   } else if (BUILD.files.includes(url.pathname)) {
     event.respondWith((async () => {

@@ -19,6 +19,13 @@ function Explore({ open, notify }) {
     const stop = watchConnection(() => { if (serverOnline()) load(); });
     return () => { ++version; stop(); };
   }, [notify]);
+  const catalogLoaded = shops !== null;
+  useEffect(() => {
+    if (catalogLoaded && window.location.hash === "#barberias") {
+      document.getElementById("barberias")?.scrollIntoView({behavior: "instant"});
+    }
+  }, [catalogLoaded]);
+
   const visible = shops?.filter((s) =>
     (s.name + " " + s.address).toLowerCase().includes(query.toLowerCase()),
   );
