@@ -218,6 +218,37 @@ app.MapGet("/api/bookings", async (AppDb db, ClaimsPrincipal u, int? shopId) =>
 }).RequireAuthorization();
 app.MapPut("/api/bookings/{id:int}/status", async (int id, StatusRequest r, Reservations reservations, ClaimsPrincipal u) =>
 { await reservations.ChangeStatus(id, r.Status, u); return Results.NoContent(); }).RequireAuthorization();
+
+app.MapPost("/api/shops/{id:int}/reviews", async (int id, HttpRequest req, AppDb db, ClaimsPrincipal u) =>
+{
+    var customerId = Rules.UserId(u);
+    Rules.Check(await db.Shops.AnyAsync(x => x.Id == id), "Barbería no encontrada.", 404);
+
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body);
+    var root = doc.RootElement;
+    int rating = root.TryGetProperty("rating", out var rProp) ? rProp.GetInt32() : 0;
+    string comment = root.TryGetProperty("comment", out var cProp) ? cProp.GetString() ?? "" : "";
+
+    Rules.Check(rating is >= 1 and <= 5, "Selecciona una calificación de 1 a 5 estrellas.");
+    var cleanComment = Rules.Text(comment, 1000, "el comentario");
+
+    var review = new Review
+    {
+        ShopId = id,
+        AuthorId = customerId,
+        CustomerId = customerId,
+        BookingId = null,
+        Direction = Review.ClientToShop,
+        Rating = rating,
+        Comment = cleanComment,
+        CreatedAtUtc = DateTime.UtcNow
+    };
+
+    db.Reviews.Add(review);
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new { review.Id });
+}).RequireAuthorization(p => p.RequireRole("Client"));
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 
 // ==========================================

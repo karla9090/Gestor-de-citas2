@@ -294,7 +294,7 @@ namespace BackEnd.Migrations
                     b.Property<int>("AuthorId")
                         .HasColumnType("int");
 
-                    b.Property<int>("BookingId")
+                    b.Property<int?>("BookingId")
                         .HasColumnType("int");
 
                     b.Property<string>("Comment")
@@ -596,8 +596,7 @@ namespace BackEnd.Migrations
                     b.HasOne("BackEnd.Data.Booking", "Booking")
                         .WithMany()
                         .HasForeignKey("BookingId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("BackEnd.Data.User", "Customer")
                         .WithMany()
